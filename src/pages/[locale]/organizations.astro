@@ -70,7 +70,7 @@ const { docs: organizations } = await payload.find({
               {organization.defaultLocation?.address && (
                 <p class="organization-location">
                   {organization.defaultLocation.name}
-                  {organization.defaultLocation.name && " | "}
+                  {organization.defaultLocation.name && ", "}
                   {organization.defaultLocation.address}
                 </p>
               )}

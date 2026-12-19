@@ -457,7 +457,7 @@ const data = toJsonScript({ min, max, entries, events });
               tSpan.textContent = entry.timeRange;
               sub.append(tSpan);
             }
-            if (entry.timeRange && detail?.location) sub.append(" · ");
+            if (entry.timeRange && detail?.location) sub.append(" | ");
             if (detail?.location) sub.append(detail.location);
             wrap.append(sub);
           }
@@ -924,7 +924,6 @@ const data = toJsonScript({ min, max, entries, events });
   .calendar-pill__time {
     flex: 0 0 auto;
     font-weight: 600;
-    font-style: italic;
     color: var(--accent);
     font-variant-numeric: tabular-nums;
     transition: color 0.18s ease;
@@ -1110,7 +1109,6 @@ const data = toJsonScript({ min, max, entries, events });
 
   .calendar-modal__time {
     font-weight: 600;
-    font-style: italic;
   }
 
   .calendar-modal__notice {
@@ -1229,7 +1227,6 @@ const data = toJsonScript({ min, max, entries, events });
     margin: 2px 0 0;
     font-family: var(--font-body);
     font-weight: 600;
-    font-style: italic;
     font-size: var(--fs-h3); /* 18 mobile */
     line-height: 22px;
     color: var(--text-main);

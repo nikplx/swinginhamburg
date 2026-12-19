@@ -15,7 +15,7 @@ const locale = Astro.params.locale as Locale; // validated in src/middleware.ts
 const event = occurrence.event;
 const venue = event.location ?? null;
 const venueAddress = shortAddress(venue);
-const venueText = [venue?.name, venueAddress].filter(Boolean).join(" | ");
+const venueText = [venue?.name, venueAddress].filter(Boolean).join(", ");
 
 const organizers = event.organizers.filter((organizer) => organizer.name);
 
@@ -77,7 +77,7 @@ const hasDetails = Boolean(
         (timeLabel || venueText) && (
           <p class="workshop-subtitle">
             {timeLabel && <span class="workshop-time">{timeLabel}</span>}
-            {timeLabel && venueText && " · "}
+            {timeLabel && venueText && " | "}
             {venueText && <span class="workshop-location">{venueText}</span>}
           </p>
         )
@@ -267,7 +267,6 @@ const hasDetails = Boolean(
 
   .workshop-time {
     font-weight: 600;
-    font-style: italic;
   }
 
   .occurrence-note {
