@@ -19,7 +19,7 @@ export function shortAddress(location: Location): string | null {
   return line || location.address || null;
 }
 
-/** "Haus73 · Sternschanze" — venue and area, for tight spaces like dialogs. */
+/** "Haus73, Sternschanze" — venue and area, for tight spaces like dialogs. */
 export function venueLine(location: Location): string {
-  return [...new Set([location?.name, areaLabel(location)].filter(Boolean))].join(' · ');
+  return [...new Set([location?.name, areaLabel(location)].filter(Boolean))].join(', ');
 }

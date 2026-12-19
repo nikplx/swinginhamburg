@@ -15,6 +15,7 @@ const locale = Astro.params.locale as Locale; // validated in src/middleware.ts
 const event = occurrence.event;
 const venue = event.location ?? null;
 const venueAddress = shortAddress(venue);
+const venueText = [venue?.name, venueAddress].filter(Boolean).join(", ");
 
 const organizers = event.organizers.filter((organizer) => organizer.name);
 
@@ -51,88 +52,57 @@ const dayLabel = new Intl.DateTimeFormat("de-DE", {
   month: "2-digit",
 }).format(new Date(`${occurrence.date}T12:00:00Z`));
 const time = timeRange(occurrence);
+const timeLabel = hideDate ? time : time ? `${dayLabel} · ${time}` : dayLabel;
+const cancelledLabel = locale === "en" ? "Cancelled!" : "Fällt aus!";
+const noticeText = occurrence.cancelled
+  ? occurrence.note
+    ? `${cancelledLabel} ${occurrence.note}`
+    : cancelledLabel
+  : occurrence.note;
+const hasDetails = Boolean(
+  event.descriptionHtml || organizers.length > 0 || venue?.directionsNote,
+);
 ---
 
-<div class:list={["workshop-item", { "is-cancelled": occurrence.cancelled }]}>
-  {
-    occurrence.cancelled && occurrence.note && (
-      <p class="occurrence-note occurrence-note--cancelled">
-        <span class="occurrence-note__icon" aria-hidden="true">
-          ⚠
-        </span>
-        {occurrence.note}
-      </p>
-    )
-  }
-
-  {
-    hideDate ? (
-      time && <div class="workshop-time">{time}</div>
-    ) : (
-      <div class="workshop-date">
-        {time ? `${dayLabel} · ${time}` : dayLabel}
-      </div>
-    )
-  }
-
-  <h3 class="workshop-title">
-    {event.title}
+<article
+  class:list={[
+    "workshop-item",
+    { "is-cancelled": occurrence.cancelled, "is-expandable": hasDetails },
+  ]}
+  data-entry-accordion={hasDetails ? "" : undefined}>
+  <div class="workshop-head">
+    <div class="workshop-head__main">
+      <h3 class="workshop-title">{event.title}</h3>
+      {
+        (timeLabel || venueText) && (
+          <p class="workshop-subtitle">
+            {timeLabel && <span class="workshop-time">{timeLabel}</span>}
+            {timeLabel && venueText && " | "}
+            {venueText && <span class="workshop-location">{venueText}</span>}
+          </p>
+        )
+      }
+      {
+        noticeText && (
+          <p class="occurrence-note">
+            <span class="occurrence-note__icon" aria-hidden="true">⚠</span>
+            {noticeText}
+          </p>
+        )
+      }
+    </div>
     {
-      occurrence.cancelled && (
-        <span class="cancelled-badge">
-          {locale === "en" ? "cancelled" : "fällt aus"}
-        </span>
+      hasDetails && (
+        <button
+          type="button"
+          class="entry-expand-btn"
+          aria-expanded="false"
+          aria-label={locale === "en" ? "Toggle details" : "Details ein- oder ausblenden"}
+          data-entry-toggle>
+          <span class="sih-circle-icon entry-expand-icon" aria-hidden="true"></span>
+        </button>
       )
     }
-  </h3>
-
-  {
-    organizers.length > 0 && (
-      <div class="workshop-organizers">
-        {organizers.map((organizer, index) => (
-          <>
-            {index > 0 && " · "}
-            {organizer.slug ? (
-              <a
-                href={`/${locale}/organizations#${organizer.slug}`}
-                class="organizer-link">
-                {organizer.name}
-              </a>
-            ) : (
-              <span>{organizer.name}</span>
-            )}
-          </>
-        ))}
-      </div>
-    )
-  }
-
-  {
-    venue && (venue.name || venueAddress) && (
-      <div class="workshop-location">
-        {venue.name && <strong>{venue.name}</strong>}
-        {venue.name && venueAddress && <> | </>}
-        {venueAddress}
-        {venue.directionsNote && (
-          <span class="directions-note"> · {venue.directionsNote}</span>
-        )}
-      </div>
-    )
-  }
-
-  {
-    occurrence.note && !occurrence.cancelled && (
-      <p class="occurrence-note">{occurrence.note}</p>
-    )
-  }
-
-  <div class="workshop-desc-container collapsed">
-    <div class="workshop-desc">
-      <RichText html={event.descriptionHtml} />
-    </div>
-    <button class="toggle-desc-btn" aria-expanded="false">
-      <span>{locale === "en" ? "Show more" : "Mehr anzeigen"}</span>
-    </button>
   </div>
 
   <div class="listing-tags-row">
@@ -153,263 +123,337 @@ const time = timeRange(occurrence);
       )
     }
   </div>
-</div>
+
+  {
+    hasDetails && (
+      <div class="workshop-details" data-entry-details hidden>
+        {event.descriptionHtml && (
+          <div class="workshop-desc">
+            <RichText html={event.descriptionHtml} />
+          </div>
+        )}
+        {venue?.directionsNote && (
+          <p class="directions-note">{venue.directionsNote}</p>
+        )}
+        {organizers.length > 0 && (
+          <p class="workshop-organizers">
+            {organizers.map((organizer, index) => (
+              <>
+                {index > 0 && " · "}
+                {organizer.slug ? (
+                  <a
+                    href={`/${locale}/organizations#${organizer.slug}`}
+                    class="organizer-link">
+                    <span class="organizer-link__arrow" aria-hidden="true">→</span>
+                    <span class="organizer-link__text">{organizer.name}</span>
+                  </a>
+                ) : (
+                  <span>{organizer.name}</span>
+                )}
+              </>
+            ))}
+          </p>
+        )}
+      </div>
+    )
+  }
+</article>
 
 <script>
-  // Collapse long descriptions on every screen size and only show the toggle
-  // when the text actually overflows. Descriptions in inactive tabs report a
-  // zero height, so a ResizeObserver re-checks them when the tab is revealed.
-  const setupDescCollapse = (container: Element) => {
-    if (container.hasAttribute("data-collapse-ready")) return;
+  const setupEntryAccordions = () => {
+    document
+      .querySelectorAll<HTMLElement>("[data-entry-accordion]")
+      .forEach((item) => {
+        if (item.hasAttribute("data-accordion-bound")) return;
+        item.setAttribute("data-accordion-bound", "true");
 
-    const desc = container.querySelector(".workshop-desc") as HTMLElement | null;
-    const button = container.querySelector(".toggle-desc-btn");
-    const span = button?.querySelector("span");
-    if (!desc || !button || !span) return;
+        const toggleBtn = item.querySelector<HTMLButtonElement>("[data-entry-toggle]");
+        const details = item.querySelector<HTMLElement>("[data-entry-details]");
+        if (!toggleBtn || !details) return;
 
-    container.setAttribute("data-collapse-ready", "true");
+        const toggle = () => {
+          const expanded = item.classList.toggle("is-expanded");
+          toggleBtn.setAttribute("aria-expanded", String(expanded));
+          details.hidden = !expanded;
+        };
 
-    const isGerman = document.documentElement.lang.startsWith("de");
-    const moreLabel = isGerman ? "Mehr anzeigen" : "Show more";
-    const lessLabel = isGerman ? "Weniger anzeigen" : "Show less";
+        toggleBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggle();
+        });
 
-    const sync = () => {
-      // offsetParent is null while the tab is hidden — measure later.
-      if (!desc.offsetParent) return;
-      const overflows = desc.scrollHeight - desc.clientHeight > 1;
-      container.classList.toggle("has-overflow", overflows);
-      if (!overflows) {
-        container.classList.remove("collapsed");
-        button.setAttribute("aria-expanded", "true");
-      }
-    };
-
-    button.addEventListener("click", () => {
-      const isCollapsed = container.classList.toggle("collapsed");
-      button.setAttribute("aria-expanded", String(!isCollapsed));
-      span.textContent = isCollapsed ? moreLabel : lessLabel;
-    });
-
-    if (typeof ResizeObserver !== "undefined") {
-      new ResizeObserver(() => {
-        if (container.classList.contains("collapsed")) sync();
-      }).observe(desc);
-    }
-
-    sync();
+        item.addEventListener("click", (event) => {
+          const target = event.target as HTMLElement | null;
+          if (!target || target.closest("a")) return;
+          // Protect text selection only inside the expanded description body,
+          // so rapid open/close clicks on the title never get blocked.
+          if (
+            target.closest("[data-entry-details]") &&
+            window.getSelection &&
+            window.getSelection()!.toString().length > 0
+          ) {
+            return;
+          }
+          toggle();
+        });
+      });
   };
 
-  const initDescCollapse = () => {
-    document.querySelectorAll(".workshop-desc-container").forEach(setupDescCollapse);
-  };
-
-  initDescCollapse();
+  setupEntryAccordions();
 </script>
 
 <style>
   .workshop-item {
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
-    padding: 0.625rem 0 1rem 0;
-    border-bottom: var(--rule-width) solid var(--rule-color);
+    padding: 0.875rem 0 1.25rem; /* 14px / 20px optically symmetrical around 1px dashed line */
+    border-bottom: 1px dashed var(--rule-color);
     margin: 0;
   }
 
-  .workshop-item.is-cancelled > * {
-    opacity: 0.7;
+  .workshop-item.is-expandable {
+    cursor: pointer;
   }
 
-  /* The notice stays fully visible so the cancellation reason is readable. */
-  .workshop-item.is-cancelled > .occurrence-note {
-    opacity: 1;
+  .workshop-item.is-expanded {
+    padding-bottom: 3.25rem; /* 52px */
   }
 
-  .workshop-item.is-cancelled
-    :is(
-      .workshop-date,
-      .workshop-time,
-      .workshop-title,
-      .workshop-organizers,
-      .workshop-location,
-      .workshop-desc,
-      .listing-tag,
-      .workshop-level
-    ) {
-    text-decoration: line-through;
+  /* First & last visible entry inside a day/weekday group */
+  :global(.listing-entry:first-child) .workshop-item,
+  :global(.listing-entry.is-first-visible) .workshop-item {
+    padding-top: 0;
   }
 
-  .workshop-item.is-cancelled .cancelled-badge {
-    display: inline-block;
-    text-decoration: none;
+  :global(.listing-entry:last-child) .workshop-item,
+  :global(.listing-entry.is-last-visible) .workshop-item {
+    border-bottom: none;
+    padding-bottom: 4.0625rem; /* 65px before next 3px section rule */
   }
 
-  .workshop-date {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    align-self: flex-start;
-    min-height: 1.5rem;
-    padding: 0.0625rem 0.625rem;
-    border-radius: 999px;
-    background-color: var(--accent);
-    color: var(--accent-contrast);
-    font-size: var(--fs-body);
-    font-weight: 600;
-    font-style: italic;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
+  .workshop-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
-  .workshop-time {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    font-style: italic;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
+  .workshop-head__main {
+    min-width: 0;
+    flex: 1;
   }
 
   .workshop-title {
     font-family: var(--font-display);
-    font-size: var(--fs-row);
-    font-weight: 700;
-    line-height: 1.1;
+    font-size: var(--fs-row); /* 26 desktop / 23 mobile */
+    font-weight: 800;
+    line-height: 1.12;
     letter-spacing: -0.01em;
     color: var(--text-main);
-    margin: 0.25rem 0 0 0;
+    margin: 0;
+    transition: color 0.18s ease;
   }
 
-  .cancelled-badge {
-    margin-left: 0.5rem;
+  .workshop-subtitle {
+    margin: 0.25rem 0 0;
     font-family: var(--font-body);
-    font-size: var(--fs-body);
-    font-weight: 600;
-    color: var(--accent);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
-  .workshop-organizers {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    line-height: 1.2;
-  }
-
-  .organizer-link {
-    color: inherit;
-    text-decoration: none;
-    transition: color 0.15s ease;
-  }
-
-  @media (hover: hover) {
-    .organizer-link:hover {
-      color: var(--accent);
-    }
-  }
-
-  .workshop-location {
-    font-size: var(--fs-body);
-    line-height: 1.2;
+    font-weight: 400;
+    font-size: var(--fs-h3); /* 20 desktop / 18 mobile */
+    line-height: 1.25;
     color: var(--text-main);
   }
 
-  .workshop-location strong {
-    font-weight: 400;
-  }
-
-  .directions-note {
-    font-size: var(--fs-body);
-    color: var(--text-muted);
+  .workshop-time {
+    font-weight: 600;
   }
 
   .occurrence-note {
-    margin: 0;
-    font-size: var(--fs-body);
+    margin: 0.3125rem 0 0;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--fs-small); /* 17 desktop / 15 mobile */
+    line-height: 1.24;
     color: var(--accent);
   }
 
-  .occurrence-note--cancelled {
-    font-weight: 600;
-  }
-
   .occurrence-note__icon {
-    margin-right: 0.25rem;
+    margin-right: 0.3rem;
   }
 
-  .workshop-desc {
-    font-size: var(--fs-body);
-    line-height: 1.33;
+  .entry-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    padding: 2px 0 2px 12px;
+    background: none;
+    border: 0;
     color: var(--text-main);
+    cursor: pointer;
+    transition: color 0.18s ease;
   }
 
-  .workshop-desc :global(p) {
-    margin: 0 0 0.75em 0;
+  .workshop-item.is-expanded .entry-expand-icon::after {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+
+  @media (hover: hover) {
+    .workshop-item.is-expandable:not(.is-expanded):not(.is-cancelled):hover .workshop-title,
+    .workshop-item.is-expandable:not(.is-expanded):not(.is-cancelled):hover .entry-expand-btn {
+      color: var(--text-muted);
+    }
+  }
+
+  .workshop-item:not(.is-cancelled).is-expanded .workshop-title,
+  .workshop-item:not(.is-cancelled).is-expanded .entry-expand-btn {
+    color: var(--accent);
   }
 
   .listing-tags-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1.25rem;
+    gap: 0.5rem 1rem;
     width: 100%;
-    margin-top: 0.5rem;
+    margin-top: 0.4375rem; /* 7px */
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .workshop-tags-group {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.375rem;
+    align-items: center;
+    gap: 0.5rem 0.625rem;
     flex: 1;
   }
 
   .workshop-level {
-    font-size: var(--fs-body);
-    font-weight: 700;
+    font-family: var(--font-meta);
+    font-size: var(--fs-meta); /* 19 desktop / 17 mobile */
+    font-weight: 400;
+    line-height: 1.2;
     color: var(--text-main);
     white-space: nowrap;
     margin-left: auto;
   }
 
-  .toggle-desc-btn {
+  /* Expanded details */
+  .workshop-details {
+    margin-top: 1.25rem; /* 20px */
+    font-size: var(--fs-body);
+    line-height: 1.35;
+    color: var(--text-main);
+  }
+
+  .workshop-details[hidden] {
     display: none;
   }
 
-  .workshop-desc-container {
-    position: relative;
+  .workshop-desc :global(p) {
+    margin: 0 0 0.75em;
   }
 
-  .workshop-desc-container.collapsed .workshop-desc {
-    max-height: 4.5em;
-    overflow: hidden;
-    position: relative;
+  .workshop-desc :global(p:last-child) {
+    margin-bottom: 0;
   }
 
-  .workshop-desc-container.collapsed .workshop-desc::after {
-    content: "";
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    height: 2.5em;
-    background: linear-gradient(to bottom, transparent, var(--bg-main) 90%);
-    pointer-events: none;
+  .directions-note {
+    margin: 0.625rem 0 0;
+    font-size: var(--fs-body);
+    color: var(--text-main);
   }
 
-  .workshop-desc-container.has-overflow {
-    margin-bottom: 0.625rem;
-  }
-
-  .workshop-desc-container.has-overflow .toggle-desc-btn {
-    display: block;
-    background: none;
-    border: none;
-    color: var(--accent);
-    font-family: var(--font-body);
+  .workshop-organizers {
+    margin: 0.75rem 0 0;
     font-size: var(--fs-body);
     font-weight: 600;
-    padding: 0.25rem 0;
-    margin-top: 0.25rem;
-    cursor: pointer;
+    line-height: 1.3;
+  }
+
+  .organizer-link {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .organizer-link__arrow {
+    color: var(--accent);
+    font-style: normal;
+  }
+
+  .organizer-link__text {
+    font-style: italic;
     text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .organizer-link:hover .organizer-link__text {
+      color: var(--accent);
+    }
+  }
+
+  /* Cancelled state: 100% opaque 50% muted colors (no opacity stacking) */
+  .workshop-item.is-cancelled .workshop-title,
+  .workshop-item.is-cancelled.is-expanded .workshop-title,
+  .workshop-item.is-cancelled .workshop-subtitle {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--text-muted);
+    text-decoration-thickness: 2px;
+  }
+
+  .workshop-item.is-cancelled .workshop-subtitle {
+    text-decoration-thickness: 1.5px;
+  }
+
+  .workshop-item.is-cancelled .entry-expand-btn,
+  .workshop-item.is-cancelled.is-expanded .entry-expand-btn,
+  .workshop-item.is-cancelled .workshop-level,
+  .workshop-item.is-cancelled .workshop-details,
+  .workshop-item.is-cancelled .directions-note,
+  .workshop-item.is-cancelled .organizer-link,
+  .workshop-item.is-cancelled .organizer-link__arrow {
+    color: var(--text-muted);
+  }
+
+  .workshop-item.is-cancelled .workshop-desc,
+  .workshop-item.is-cancelled .directions-note {
+    text-decoration: line-through;
+    text-decoration-color: var(--text-muted);
+    text-decoration-thickness: 1.5px;
+  }
+
+  .workshop-item.is-cancelled .listing-tag {
+    background-color: var(--accent-muted);
+  }
+
+  @media (max-width: 1023px) {
+    .workshop-item {
+      padding: 1.1875rem 0; /* 19px / 19px */
+    }
+
+    .workshop-item.is-expanded {
+      padding-bottom: 2.375rem; /* 38px */
+    }
+
+    :global(.listing-entry:last-child) .workshop-item,
+    :global(.listing-entry.is-last-visible) .workshop-item {
+      padding-bottom: 3.4375rem; /* 55px before next 3px section rule */
+    }
+
+    .workshop-subtitle {
+      margin-top: 0.125rem;
+    }
+
+    .listing-tags-row {
+      margin-top: 0.5rem;
+    }
   }
 </style>

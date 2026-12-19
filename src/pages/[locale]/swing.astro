@@ -42,13 +42,14 @@ const sortedDances = dances.sort((a, b) => {
   {/* --- RESPONSIVE LIST 1: DANCES --- */}
   {
     sortedDances.length > 0 && (
-      <ResponsiveList anchor>
+      <ResponsiveList anchor variant="dashed-inner">
         {sortedDances.map((dance) => {
           return (
             <ResponsiveListItem
               title={dance.name}
               id={dance.slug.toLowerCase() /* = danceKey(); event tags link here */}
               isOpen={false}
+              size="row"
               indicator="plus">
               <div class="dance-body">
                 <RichText html={dance.descriptionHtml} />
@@ -67,10 +68,10 @@ const sortedDances = dances.sort((a, b) => {
 
 <style>
   .section-title {
-    font-family: var(--font-body);
+    font-family: var(--font-display);
     font-size: var(--fs-h1);
-    font-weight: 700;
-    line-height: 1.2;
+    font-weight: 800;
+    line-height: 1.25;
     letter-spacing: -0.01em;
     margin: 0 0 3.5rem 0;
   }
@@ -91,13 +92,27 @@ const sortedDances = dances.sort((a, b) => {
   }
 
   .faq {
-    margin-top: 3rem;
+    margin-top: 4.0625rem; /* 65px between Tap Dance and thick 3px FAQ rule */
+    border-top: var(--rule-width) solid var(--rule-color);
+    padding-top: 0.6875rem;
+  }
+
+  .faq :global(h2) {
+    margin: 0 0 1.875rem; /* 30px below major heading */
   }
 
   @media (max-width: 1023px) {
     .section-title {
-      font-size: var(--fs-h2);
-      margin-bottom: 2rem;
+      font-size: var(--fs-h1);
+      margin-bottom: 1.5rem;
+    }
+
+    .faq {
+      margin-top: 3.4375rem; /* 55px mobile */
+    }
+
+    .faq :global(h2) {
+      margin-bottom: 1.9375rem; /* 31px mobile */
     }
   }
 </style>

@@ -31,8 +31,8 @@ export interface ListEntry {
 export interface ListGroup {
   id: string;
   title: string;
-  /** Short marker at the right edge of the header (e.g. "← HEUTE"). */
-  aside?: string;
+  /** Highlight the section heading in the accent colour (e.g. today's date). */
+  highlight?: boolean;
   isOpen: boolean;
   entries: ListEntry[];
 }
@@ -81,6 +81,7 @@ const groupDate = new Intl.DateTimeFormat('de-DE', {
   day: '2-digit',
   month: '2-digit',
 });
+const formatGroupDate = (date: string) => groupDate.format(new Date(`${date}T12:00:00Z`));
 const dateGroupTitle = (date: string) => {
   const value = new Date(`${date}T12:00:00Z`);
   return `${groupDate.format(value)} ${groupWeekday.format(value)}`;
@@ -97,7 +98,7 @@ function dateGroups(
   tab: Tab,
   occurrences: OccurrenceView[],
   today: string,
-  todayAside: string,
+  todayPrefix: string,
   horizon: string,
 ): ListGroup[] {
   const byDate = new Map<string, OccurrenceView[]>([[today, []]]);
@@ -108,18 +109,21 @@ function dateGroups(
   }
   return [...byDate.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, items]) => ({
-      id: `${tab}-${date}`,
-      title: dateGroupTitle(date),
-      aside: date === today ? todayAside : undefined,
-      isOpen: true,
-      entries: items.sort(byStart).map((occurrence) => ({
-        occurrence,
-        tags: tagsFor(occurrence),
-        hideDate: true,
-        focusOnly: occurrence.date > horizon,
-      })),
-    }));
+    .map(([date, items]) => {
+      const isToday = date === today;
+      return {
+        id: `${tab}-${date}`,
+        title: isToday ? `${todayPrefix} ${formatGroupDate(date)}` : dateGroupTitle(date),
+        highlight: isToday,
+        isOpen: true,
+        entries: items.sort(byStart).map((occurrence) => ({
+          occurrence,
+          tags: tagsFor(occurrence),
+          hideDate: true,
+          focusOnly: occurrence.date > horizon,
+        })),
+      };
+    });
 }
 
 /**
@@ -177,6 +181,7 @@ function calendarData(occurrences: OccurrenceView[], min: string, max: string): 
     eventId: String(occurrence.eventId),
     tags: tagsFor(occurrence),
     cancelled: occurrence.cancelled,
+    note: occurrence.note ?? '',
   }));
 
   // Details are stored once per event, not repeated for every occurrence.
@@ -193,6 +198,9 @@ function calendarData(occurrences: OccurrenceView[], min: string, max: string): 
         .filter(Boolean)
         .join(' · '),
       location: venueLine(event.location),
+      danceLabels: event.danceStyles
+        .map((style) => style.shortName ?? style.name ?? '')
+        .filter(Boolean),
     };
   }
 
@@ -231,7 +239,7 @@ const TEXT = {
     },
   },
   todayEmpty: { de: 'Heute gibt es keine Veranstaltung.', en: 'There is no event today.' },
-  todayAside: { de: '← HEUTE', en: '← TODAY' },
+  todayPrefix: { de: 'Heute,', en: 'Today,' },
 } as const;
 
 /**
@@ -273,7 +281,7 @@ export function buildHomepage(
       groups:
         tab === 'classes'
           ? weekdayGroups(items, locale, now, horizon)
-          : dateGroups(tab, items, today, TEXT.todayAside[locale], horizon),
+          : dateGroups(tab, items, today, TEXT.todayPrefix[locale], horizon),
       emptyText: TEXT[tab].empty[locale],
       noMatchText: TEXT[tab].noMatch[locale],
       groupEmptyText: TEXT.todayEmpty[locale],

@@ -12,6 +12,7 @@ export interface CalendarEntry {
   eventId: string;
   tags: string;
   cancelled: boolean;
+  note?: string;
 }
 
 export interface CalendarEventDetail {
@@ -20,6 +21,7 @@ export interface CalendarEventDetail {
   descriptionHtml: string;
   organizers: string;
   location: string;
+  danceLabels?: string[];
 }
 
 interface Props {
@@ -47,49 +49,60 @@ const data = toJsonScript({ min, max, entries, events });
   data-max={max}
   aria-label={isGerman ? "Kalender" : "Calendar"}
   hidden>
-  <div class="calendar-head">
+  <div class="calendar-head" data-calendar-head>
     <h2 class="calendar-title" data-calendar-month aria-live="polite"></h2>
-    <div class="calendar-controls">
+    <div class="calendar-controls" data-calendar-controls>
       <button
         class="calendar-today"
         type="button"
         data-calendar-today
         aria-label={isGerman ? "Zum aktuellen Monat" : "Go to current month"}>
-        {isGerman ? "Heute" : "Today"}
+        {isGerman ? "HEUTE" : "TODAY"}
       </button>
+      <div class="calendar-nav-group">
+        <button
+          class="calendar-nav"
+          type="button"
+          data-calendar-prev
+          aria-label={isGerman ? "Vorheriger Monat" : "Previous month"}>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+        <button
+          class="calendar-nav"
+          type="button"
+          data-calendar-next
+          aria-label={isGerman ? "Nächster Monat" : "Next month"}>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true">
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+            <polyline points="12 5 19 12 12 19"></polyline>
+          </svg>
+        </button>
+      </div>
       <button
-        class="calendar-nav"
+        class="calendar-close-view"
         type="button"
-        data-calendar-prev
-        aria-label={isGerman ? "Vorheriger Monat" : "Previous month"}>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </button>
-      <button
-        class="calendar-nav"
-        type="button"
-        data-calendar-next
-        aria-label={isGerman ? "Nächster Monat" : "Next month"}>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true">
-          <polyline points="9 18 15 12 9 6" />
-        </svg>
+        data-calendar-close-view
+        aria-label={isGerman ? "Kalender schließen" : "Close calendar"}>
+        <span class="sih-circle-icon sih-circle-icon--close" aria-hidden="true"></span>
       </button>
     </div>
   </div>
@@ -108,20 +121,21 @@ const data = toJsonScript({ min, max, entries, events });
     class="calendar-modal"
     aria-labelledby="calendar-modal-title"
     data-calendar-modal>
-    <div class="calendar-modal__dialog">
-      <button
-        class="calendar-modal__close"
-        type="button"
-        data-calendar-close
-        aria-label={isGerman ? "Schließen" : "Close"}>
-        <span aria-hidden="true">×</span>
-      </button>
-      <p class="calendar-modal__kicker" data-modal-kicker></p>
-      <h3 class="calendar-modal__title" id="calendar-modal-title" data-modal-title>
-      </h3>
-      <p class="calendar-modal__meta" data-modal-meta></p>
-      <p class="calendar-modal__location" data-modal-location hidden></p>
-      <div class="calendar-modal__desc" data-modal-desc></div>
+    <div class="calendar-modal__dialog" data-calendar-modal-dialog>
+      <div class="calendar-modal__top">
+        <div class="calendar-modal__head-meta">
+          <span class="calendar-modal__kicker" data-modal-kicker></span>
+          <p class="calendar-modal__date" id="calendar-modal-title" data-modal-date></p>
+        </div>
+        <button
+          class="calendar-modal__close"
+          type="button"
+          data-calendar-close
+          aria-label={isGerman ? "Schließen" : "Close"}>
+          <span class="sih-circle-icon sih-circle-icon--close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="calendar-modal__body" data-modal-body></div>
     </div>
   </dialog>
 
@@ -131,11 +145,9 @@ const data = toJsonScript({ min, max, entries, events });
 <script>
   import type { CalendarEntry, CalendarEventDetail } from "./calendar.astro";
   import { TAB_TYPES } from "../lib/tabs";
-  import { getState, matchesFilters, subscribe } from "../scripts/homeState";
+  import { getState, matchesFilters, setState, subscribe } from "../scripts/homeState";
 
-  const calendarView = document.getElementById("calendar-view") as
-    | HTMLElement
-    | null;
+  const calendarView = document.getElementById("calendar-view") as HTMLElement | null;
 
   if (calendarView) {
     type Entry = CalendarEntry;
@@ -154,44 +166,28 @@ const data = toJsonScript({ min, max, entries, events });
       console.error("Calendar data could not be parsed", error);
     }
 
+    const headEl = calendarView.querySelector<HTMLElement>("[data-calendar-head]");
+    const controlsEl = calendarView.querySelector<HTMLElement>("[data-calendar-controls]");
     const grid = calendarView.querySelector<HTMLElement>("[data-calendar-grid]");
-    const weekdaysEl = calendarView.querySelector<HTMLElement>(
-      "[data-calendar-weekdays]",
+    const weekdaysEl = calendarView.querySelector<HTMLElement>("[data-calendar-weekdays]");
+    const monthLabel = calendarView.querySelector<HTMLElement>("[data-calendar-month]");
+    const emptyEl = calendarView.querySelector<HTMLElement>("[data-calendar-empty]");
+    const prevButton = calendarView.querySelector<HTMLButtonElement>("[data-calendar-prev]");
+    const nextButton = calendarView.querySelector<HTMLButtonElement>("[data-calendar-next]");
+    const todayButton = calendarView.querySelector<HTMLButtonElement>("[data-calendar-today]");
+    const closeViewButton = calendarView.querySelector<HTMLButtonElement>(
+      "[data-calendar-close-view]",
     );
-    const monthLabel = calendarView.querySelector<HTMLElement>(
-      "[data-calendar-month]",
-    );
-    const emptyEl = calendarView.querySelector<HTMLElement>(
-      "[data-calendar-empty]",
-    );
-    const prevButton = calendarView.querySelector<HTMLButtonElement>(
-      "[data-calendar-prev]",
-    );
-    const nextButton = calendarView.querySelector<HTMLButtonElement>(
-      "[data-calendar-next]",
-    );
-    const todayButton = calendarView.querySelector<HTMLButtonElement>(
-      "[data-calendar-today]",
-    );
-    const modal = calendarView.querySelector<HTMLDialogElement>(
-      "[data-calendar-modal]",
-    );
-    const modalKicker = calendarView.querySelector<HTMLElement>(
-      "[data-modal-kicker]",
-    );
-    const modalTitle = calendarView.querySelector<HTMLElement>(
-      "[data-modal-title]",
-    );
-    const modalMeta = calendarView.querySelector<HTMLElement>("[data-modal-meta]");
-    const modalLocation = calendarView.querySelector<HTMLElement>(
-      "[data-modal-location]",
-    );
-    const modalDesc = calendarView.querySelector<HTMLElement>(
-      "[data-modal-desc]",
-    );
+    const modal = calendarView.querySelector<HTMLDialogElement>("[data-calendar-modal]");
+    const modalDialog = calendarView.querySelector<HTMLElement>("[data-calendar-modal-dialog]");
+    const modalKicker = calendarView.querySelector<HTMLElement>("[data-modal-kicker]");
+    const modalDate = calendarView.querySelector<HTMLElement>("[data-modal-date]");
+    const modalBody = calendarView.querySelector<HTMLElement>("[data-modal-body]");
 
     const isGerman = calendarView.dataset.locale === "de";
     const localeCode = isGerman ? "de-DE" : "en-GB";
+    const mobileQuery = window.matchMedia("(max-width: 1023px)");
+
     const monthFormat = new Intl.DateTimeFormat(localeCode, {
       month: "long",
       year: "numeric",
@@ -204,7 +200,7 @@ const data = toJsonScript({ min, max, entries, events });
     const modalDateFormat = new Intl.DateTimeFormat(localeCode, {
       weekday: "long",
       day: "2-digit",
-      month: "long",
+      month: "2-digit",
       year: "numeric",
       timeZone: "UTC",
     });
@@ -222,12 +218,8 @@ const data = toJsonScript({ min, max, entries, events });
       day: "2-digit",
     }).format(new Date());
 
-    const [minYear, minMonth] = (data?.min ?? todayKey.slice(0, 7))
-      .split("-")
-      .map(Number);
-    const [maxYear, maxMonth] = (data?.max ?? todayKey.slice(0, 7))
-      .split("-")
-      .map(Number);
+    const [minYear, minMonth] = (data?.min ?? todayKey.slice(0, 7)).split("-").map(Number);
+    const [maxYear, maxMonth] = (data?.max ?? todayKey.slice(0, 7)).split("-").map(Number);
 
     let currentYear = Number(todayKey.slice(0, 4));
     let currentMonth = Number(todayKey.slice(5, 7)) - 1;
@@ -241,12 +233,10 @@ const data = toJsonScript({ min, max, entries, events });
     }
 
     const pad = (value: number) => String(value).padStart(2, "0");
-    const monthKey = (year: number, monthIndex: number) =>
-      `${year}-${pad(monthIndex + 1)}`;
+    const monthKey = (year: number, monthIndex: number) => `${year}-${pad(monthIndex + 1)}`;
     const minKey = `${minYear}-${pad(minMonth)}`;
     const maxKey = `${maxYear}-${pad(maxMonth)}`;
 
-    // The calendar shows the active tab's type with the active dance filters.
     const entriesForDate = (dateKey: string): Entry[] => {
       const { tab, filters } = getState();
       const type = TAB_TYPES[tab];
@@ -262,11 +252,27 @@ const data = toJsonScript({ min, max, entries, events });
       return key >= minKey && key <= maxKey;
     };
 
+    // Measure longest month name ("September YYYY") so stacking stays stable across months.
+    const syncHeaderStacking = () => {
+      if (!headEl || !monthLabel || !controlsEl || !isOpen) return;
+      const sampleText = monthFormat.format(new Date(Date.UTC(currentYear, 8, 1)));
+      const probe = document.createElement("span");
+      const style = getComputedStyle(monthLabel);
+      probe.style.cssText = `position:fixed;visibility:hidden;white-space:nowrap;font-family:${style.fontFamily};font-size:${style.fontSize};font-weight:${style.fontWeight};letter-spacing:${style.letterSpacing};`;
+      probe.textContent = sampleText;
+      document.body.append(probe);
+      const longestMonthWidth = probe.getBoundingClientRect().width;
+      probe.remove();
+
+      const controlsWidth = controlsEl.getBoundingClientRect().width;
+      const availableGap = headEl.clientWidth - longestMonthWidth - controlsWidth;
+      headEl.classList.toggle("is-stacked", availableGap < 50);
+    };
+
     const closeModal = () => {
       if (modal?.open) modal.close();
     };
 
-    // Scroll lock while open; "close" also fires for Escape.
     modal?.addEventListener("close", () => {
       document.documentElement.classList.remove("calendar-modal-open");
     });
@@ -274,45 +280,197 @@ const data = toJsonScript({ min, max, entries, events });
       if (event.target === modal) closeModal();
     });
 
-    const openModal = (entry: Entry) => {
-      if (!modal) return;
-      const detail = data?.events[entry.eventId];
-      const kicker =
-        typeLabels[entry.type]?.[isGerman ? "de" : "en"] ?? entry.type;
+    const createNoticeNode = (entry: Entry): HTMLElement | null => {
+      const cancelledLabel = isGerman ? "Fällt aus!" : "Cancelled!";
+      const text = entry.cancelled
+        ? entry.note
+          ? `${cancelledLabel} ${entry.note}`
+          : cancelledLabel
+        : entry.note;
+      if (!text) return null;
+      const p = document.createElement("p");
+      p.className = "calendar-modal__notice";
+      const icon = document.createElement("span");
+      icon.className = "calendar-modal__notice-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "⚠";
+      p.append(icon, text);
+      return p;
+    };
 
-      if (modalKicker) {
-        modalKicker.textContent = entry.cancelled
-          ? `${kicker} · ${isGerman ? "fällt aus" : "cancelled"}`
-          : kicker;
-        modalKicker.classList.toggle("is-cancelled", entry.cancelled);
+    const createTagsNode = (detail?: EventDetail): HTMLElement | null => {
+      const labels = detail?.danceLabels ?? [];
+      if (labels.length === 0) return null;
+      const wrap = document.createElement("div");
+      wrap.className = "calendar-modal__tags";
+      for (const label of labels) {
+        const pill = document.createElement("span");
+        pill.className = "listing-tag";
+        pill.textContent = label;
+        wrap.append(pill);
       }
-      if (modalTitle) {
-        modalTitle.textContent = detail?.title ?? entry.title;
+      return wrap;
+    };
+
+    const createDetailContent = (detail?: EventDetail): HTMLElement => {
+      const container = document.createElement("div");
+      container.className = "calendar-modal__text";
+
+      if (detail?.descriptionHtml) {
+        const desc = document.createElement("div");
+        desc.className = "calendar-modal__desc";
+        // Safe: server-converted Lexical HTML from Payload CMS.
+        desc.innerHTML = detail.descriptionHtml;
+        container.append(desc);
       }
-      if (modalMeta) {
-        const date = new Date(`${entry.date}T00:00:00Z`);
-        modalMeta.textContent = [
-          modalDateFormat.format(date),
-          entry.timeRange,
-          detail?.organizers,
-        ]
-          .filter(Boolean)
-          .join(" · ");
+      if (detail?.organizers) {
+        const org = document.createElement("p");
+        org.className = "calendar-modal__organizer";
+        org.textContent = detail.organizers;
+        container.append(org);
       }
-      if (modalLocation) {
-        if (detail?.location) {
-          modalLocation.textContent = detail.location;
-          modalLocation.hidden = false;
-        } else {
-          modalLocation.hidden = true;
+      return container;
+    };
+
+    const openModal = (dateKey: string, entries: Entry[], overviewMode: boolean) => {
+      if (!modal || !modalBody || entries.length === 0) return;
+
+      modalDialog?.classList.toggle("calendar-modal__dialog--overview", overviewMode);
+
+      const first = entries[0];
+      const kicker = typeLabels[first.type]?.[isGerman ? "de" : "en"] ?? first.type;
+      if (modalKicker) modalKicker.textContent = kicker;
+      if (modalDate) {
+        modalDate.textContent = modalDateFormat.format(new Date(`${dateKey}T12:00:00Z`));
+      }
+
+      modalBody.replaceChildren();
+
+      if (overviewMode) {
+        const list = document.createElement("div");
+        list.className = "calendar-modal__overview-list";
+
+        for (const entry of entries) {
+          const detail = data?.events[entry.eventId];
+          const item = document.createElement("article");
+          item.className = "calendar-modal__item";
+          if (entry.cancelled) item.classList.add("is-cancelled");
+
+          const head = document.createElement("div");
+          head.className = "calendar-modal__item-head";
+
+          const main = document.createElement("div");
+          main.className = "calendar-modal__item-main";
+
+          const title = document.createElement("h3");
+          title.className = "calendar-modal__title";
+          title.textContent = detail?.title ?? entry.title;
+          main.append(title);
+
+          if (entry.timeRange || entry.time) {
+            const timeEl = document.createElement("p");
+            timeEl.className = "calendar-modal__item-time";
+            timeEl.textContent = entry.timeRange || entry.time;
+            main.append(timeEl);
+          }
+
+          const notice = createNoticeNode(entry);
+          if (notice) main.append(notice);
+
+          const tags = createTagsNode(detail);
+          if (tags) main.append(tags);
+
+          const expandBtn = document.createElement("button");
+          expandBtn.type = "button";
+          expandBtn.className = "calendar-modal__expand-btn";
+          expandBtn.setAttribute("aria-expanded", "false");
+          expandBtn.setAttribute(
+            "aria-label",
+            isGerman ? "Details ein- oder ausblenden" : "Toggle details",
+          );
+          const circle = document.createElement("span");
+          circle.className = "sih-circle-icon calendar-modal__expand-icon";
+          circle.setAttribute("aria-hidden", "true");
+          expandBtn.append(circle);
+
+          head.append(main, expandBtn);
+          item.append(head);
+
+          const detailsWrap = document.createElement("div");
+          detailsWrap.className = "calendar-modal__item-details";
+          detailsWrap.hidden = true;
+
+          if (detail?.location) {
+            const loc = document.createElement("p");
+            loc.className = "calendar-modal__subtitle";
+            loc.textContent = detail.location;
+            detailsWrap.append(loc);
+          }
+          detailsWrap.append(createDetailContent(detail));
+          item.append(detailsWrap);
+
+          const toggleItem = () => {
+            const expanded = item.classList.toggle("is-expanded");
+            expandBtn.setAttribute("aria-expanded", String(expanded));
+            detailsWrap.hidden = !expanded;
+          };
+
+          expandBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            toggleItem();
+          });
+          item.addEventListener("click", (event) => {
+            const target = event.target as HTMLElement | null;
+            if (!target || target.closest("a")) return;
+            if (
+              target.closest(".calendar-modal__item-details") &&
+              window.getSelection &&
+              window.getSelection()!.toString().length > 0
+            ) {
+              return;
+            }
+            toggleItem();
+          });
+
+          list.append(item);
         }
-      }
-      if (modalDesc) {
-        // Safe: produced server-side by Payload's Lexical HTML converter, which
-        // escapes all text and replaces unsafe link schemes (javascript:, data:)
-        // with "#". Never put unconverted CMS strings here.
-        modalDesc.innerHTML = detail?.descriptionHtml ?? "";
-        modalDesc.hidden = !detail?.descriptionHtml;
+
+        modalBody.append(list);
+      } else {
+        for (const entry of entries) {
+          const detail = data?.events[entry.eventId];
+          const wrap = document.createElement("article");
+          wrap.className = "calendar-modal__entry";
+          if (entry.cancelled) wrap.classList.add("is-cancelled");
+
+          const title = document.createElement("h3");
+          title.className = "calendar-modal__title";
+          title.textContent = detail?.title ?? entry.title;
+          wrap.append(title);
+
+          if (entry.timeRange || detail?.location) {
+            const sub = document.createElement("p");
+            sub.className = "calendar-modal__subtitle";
+            if (entry.timeRange) {
+              const tSpan = document.createElement("span");
+              tSpan.className = "calendar-modal__time";
+              tSpan.textContent = entry.timeRange;
+              sub.append(tSpan);
+            }
+            if (entry.timeRange && detail?.location) sub.append(" | ");
+            if (detail?.location) sub.append(detail.location);
+            wrap.append(sub);
+          }
+
+          const notice = createNoticeNode(entry);
+          if (notice) wrap.append(notice);
+
+          const tags = createTagsNode(detail);
+          if (tags) wrap.append(tags);
+
+          wrap.append(createDetailContent(detail));
+          modalBody.append(wrap);
+        }
       }
 
       document.documentElement.classList.add("calendar-modal-open");
@@ -335,41 +493,44 @@ const data = toJsonScript({ min, max, entries, events });
     const renderCalendar = () => {
       if (!grid || !monthLabel || !data) return;
 
-      monthLabel.textContent = monthFormat.format(
-        new Date(Date.UTC(currentYear, currentMonth, 1)),
-      );
+      monthLabel.textContent = monthFormat.format(new Date(Date.UTC(currentYear, currentMonth, 1)));
 
-      if (prevButton) {
-        prevButton.disabled = monthKey(currentYear, currentMonth) <= minKey;
-      }
-      if (nextButton) {
-        nextButton.disabled = monthKey(currentYear, currentMonth) >= maxKey;
-      }
+      if (prevButton) prevButton.disabled = monthKey(currentYear, currentMonth) <= minKey;
+      if (nextButton) nextButton.disabled = monthKey(currentYear, currentMonth) >= maxKey;
 
       renderWeekdays();
       grid.replaceChildren();
 
-      const firstWeekday =
-        (new Date(Date.UTC(currentYear, currentMonth, 1)).getUTCDay() + 6) % 7;
-      const daysInMonth = new Date(
-        Date.UTC(currentYear, currentMonth + 1, 0),
-      ).getUTCDate();
+      const firstWeekday = (new Date(Date.UTC(currentYear, currentMonth, 1)).getUTCDay() + 6) % 7;
+      const daysInMonth = new Date(Date.UTC(currentYear, currentMonth + 1, 0)).getUTCDate();
+      const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+      const maxVisible = mobileQuery.matches ? 2 : 3;
 
-      const appendBlank = () => {
+      const appendBlank = (isLastRow: boolean) => {
         const blank = document.createElement("div");
         blank.className = "calendar-day calendar-day--blank";
+        if (isLastRow) blank.classList.add("is-last-row");
         blank.setAttribute("aria-hidden", "true");
         grid.append(blank);
       };
 
-      for (let index = 0; index < firstWeekday; index++) appendBlank();
+      for (let index = 0; index < firstWeekday; index++) {
+        appendBlank(index >= totalCells - 7);
+      }
 
       let monthHasEntries = false;
       for (let day = 1; day <= daysInMonth; day++) {
+        const cellIndex = firstWeekday + day - 1;
+        const isLastRow = cellIndex >= totalCells - 7;
         const dateKey = `${currentYear}-${pad(currentMonth + 1)}-${pad(day)}`;
+        const dayEntries = entriesForDate(dateKey);
+        if (dayEntries.length > 0) monthHasEntries = true;
+
         const cell = document.createElement("div");
         cell.className = "calendar-day";
+        if (isLastRow) cell.classList.add("is-last-row");
         if (dateKey === todayKey) cell.classList.add("calendar-day--today");
+        if (dayEntries.length > 0) cell.classList.add("has-events");
 
         const header = document.createElement("div");
         header.className = "calendar-day-head";
@@ -379,13 +540,16 @@ const data = toJsonScript({ min, max, entries, events });
         header.append(dayNumber);
         cell.append(header);
 
-        const dayEntries = entriesForDate(dateKey);
-        if (dayEntries.length > 0) monthHasEntries = true;
+        const eventsWrap = document.createElement("div");
+        eventsWrap.className = "calendar-events";
 
-        for (const entry of dayEntries) {
+        const visible = dayEntries.slice(0, maxVisible);
+        for (const entry of visible) {
           const pill = document.createElement("button");
           pill.type = "button";
           pill.className = "calendar-pill";
+          if (entry.type === "event") pill.classList.add("calendar-pill--event");
+          if (entry.time) pill.classList.add("has-time");
           if (entry.cancelled) pill.classList.add("is-cancelled");
           pill.title = [entry.timeRange, entry.title].filter(Boolean).join(" ");
 
@@ -400,17 +564,47 @@ const data = toJsonScript({ min, max, entries, events });
           title.className = "calendar-pill__title";
           title.textContent = entry.title;
           pill.append(title);
-          pill.addEventListener("click", () => openModal(entry));
-          cell.append(pill);
+
+          pill.addEventListener("click", (event) => {
+            event.stopPropagation();
+            if (mobileQuery.matches) {
+              openModal(dateKey, dayEntries, true);
+            } else {
+              openModal(dateKey, [entry], false);
+            }
+          });
+          eventsWrap.append(pill);
         }
 
+        if (dayEntries.length > maxVisible) {
+          const more = document.createElement("button");
+          more.type = "button";
+          more.className = "calendar-more";
+          more.textContent = `+${dayEntries.length - maxVisible}`;
+          more.addEventListener("click", (event) => {
+            event.stopPropagation();
+            openModal(dateKey, dayEntries, mobileQuery.matches);
+          });
+          eventsWrap.append(more);
+        }
+
+        if (dayEntries.length > 0) {
+          cell.addEventListener("click", () => {
+            openModal(dateKey, dayEntries, mobileQuery.matches);
+          });
+        }
+
+        cell.append(eventsWrap);
         grid.append(cell);
       }
 
       const filled = firstWeekday + daysInMonth;
-      for (let index = filled; index % 7 !== 0; index++) appendBlank();
+      for (let index = filled; index < totalCells; index++) {
+        appendBlank(true);
+      }
 
       if (emptyEl) emptyEl.hidden = monthHasEntries;
+      syncHeaderStacking();
     };
 
     const shiftMonth = (delta: number) => {
@@ -451,12 +645,13 @@ const data = toJsonScript({ min, max, entries, events });
       currentMonth = monthIndex;
       renderCalendar();
     });
+    closeViewButton?.addEventListener("click", () => {
+      setState({ view: "list" });
+    });
 
-    calendarView
-      .querySelectorAll<HTMLElement>("[data-calendar-close]")
-      .forEach((element) => {
-        element.addEventListener("click", closeModal);
-      });
+    calendarView.querySelectorAll<HTMLElement>("[data-calendar-close]").forEach((element) => {
+      element.addEventListener("click", closeModal);
+    });
 
     document.addEventListener("keydown", (event) => {
       if (!isOpen || modal?.open) return;
@@ -471,18 +666,23 @@ const data = toJsonScript({ min, max, entries, events });
       }
     });
 
+    mobileQuery.addEventListener("change", () => {
+      if (isOpen) renderCalendar();
+    });
+    window.addEventListener("resize", syncHeaderStacking);
+    document.fonts?.ready.then(syncHeaderStacking);
   }
 </script>
 
 <style is:global>
   .calendar-view {
-    --calendar-line: color-mix(in srgb, var(--text-main) 16%, transparent);
-    border: var(--rule-width) solid var(--rule-color);
-    border-radius: 0.75rem;
-    overflow: hidden;
-    background-color: var(--surface);
+    --cal-surface-muted: #e8eaef;
+    --cal-surface-today: #e6d6fc;
+    border-top: var(--rule-width) solid var(--rule-color);
+    background-color: transparent;
     color: var(--text-main);
     font-family: var(--font-body);
+    margin-bottom: 4.0625rem; /* 65px Desktop */
   }
 
   .calendar-view[hidden] {
@@ -494,86 +694,113 @@ const data = toJsonScript({ min, max, entries, events });
     overflow: hidden;
   }
 
-  /* --- Accent header --- */
+  /* --- Header directly on cream --- */
   .calendar-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.7rem 1.25rem;
-    background-color: var(--accent);
-    color: var(--accent-contrast);
+    padding: 0.8125rem 0 1.375rem;
+  }
+
+  .calendar-head.is-stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.5625rem; /* 25px */
+    padding-bottom: 1.125rem; /* -4px */
+  }
+
+  .calendar-head.is-stacked .calendar-controls {
+    align-self: flex-end;
   }
 
   .calendar-title {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 1.375rem;
-    font-weight: 700;
-    line-height: 1.1;
+    font-size: var(--fs-h1); /* 32 desktop / 28 mobile */
+    font-weight: 800;
+    line-height: 1.15;
     letter-spacing: -0.01em;
-    color: var(--accent-contrast);
+    color: var(--text-main);
   }
 
   .calendar-controls {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.875rem;
+    flex-shrink: 0;
   }
 
   .calendar-today {
-    padding: 0.25rem 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--accent-contrast) 55%, transparent);
-    border-radius: 999px;
+    padding: 4px 2px;
+    border: none;
     background: none;
-    color: var(--accent-contrast);
+    color: var(--text-main);
     font-family: var(--font-body);
-    font-size: 0.8125rem;
+    font-size: var(--fs-body); /* 18 desktop */
     font-weight: 600;
-    letter-spacing: 0.02em;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     cursor: pointer;
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
+    transition: color 0.18s ease;
+  }
+
+  .calendar-nav-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
   }
 
   .calendar-nav {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0.3rem;
-    border: 1px solid color-mix(in srgb, var(--accent-contrast) 55%, transparent);
-    border-radius: 50%;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
     background: none;
-    color: var(--accent-contrast);
+    color: var(--text-main);
     cursor: pointer;
     transition:
-      background-color 0.15s ease,
-      color 0.15s ease,
-      opacity 0.15s ease;
+      color 0.18s ease,
+      opacity 0.18s ease;
   }
 
   .calendar-nav svg {
-    width: 100%;
-    height: 100%;
+    width: 20px;
+    height: 20px;
+    display: block;
   }
 
   .calendar-nav:disabled {
-    opacity: 0.35;
+    opacity: 0.3;
     cursor: default;
   }
 
+  .calendar-close-view {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 0.625rem;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-main);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.18s ease;
+  }
+
   @media (hover: hover) {
-    .calendar-today:hover {
-      background-color: var(--accent-contrast);
+    .calendar-today:hover,
+    .calendar-nav:not(:disabled):hover {
       color: var(--accent);
     }
 
-    .calendar-nav:not(:disabled):hover {
-      background-color: var(--accent-contrast);
-      color: var(--accent);
+    .calendar-close-view:hover {
+      color: var(--text-muted);
     }
   }
 
@@ -581,101 +808,129 @@ const data = toJsonScript({ min, max, entries, events });
   .calendar-weekdays {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    background-color: var(--accent-soft);
-    border-bottom: 1px solid var(--calendar-line);
+    padding-bottom: 6px;
   }
 
   .calendar-weekday {
-    padding: 0.6rem 0.5rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
+    padding-left: 1px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-main);
+    text-align: left;
   }
 
   /* --- Month grid --- */
   .calendar-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
+    border: 2px solid var(--rule-color);
+    border-radius: 0;
+    background-color: var(--bg-main);
   }
 
   .calendar-day {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 5px;
     min-width: 0;
-    min-height: 6.5rem;
-    padding: 0.4rem 0.45rem 0.5rem;
-    border-right: 1px solid var(--calendar-line);
-    border-bottom: 1px solid var(--calendar-line);
+    min-height: 122px; /* Fits 3 events cleanly on Desktop */
+    padding: 7px 7px 8px;
+    border-right: 1px solid var(--rule-color);
+    border-bottom: 1px solid var(--rule-color);
+    background-color: var(--bg-main);
+    transition: background-color 0.18s ease;
   }
 
   .calendar-day:nth-child(7n) {
     border-right: none;
   }
 
+  .calendar-day.is-last-row {
+    border-bottom: none;
+  }
+
   .calendar-day--blank {
-    background-color: color-mix(in srgb, var(--text-main) 3%, transparent);
+    background-color: var(--cal-surface-muted);
   }
 
   .calendar-day--today {
-    background-color: var(--accent-soft);
+    background-color: var(--cal-surface-today);
+  }
+
+  .calendar-day.has-events {
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .calendar-day.has-events:hover {
+      background-color: #f1ecdf;
+    }
+
+    .calendar-day--today.has-events:hover {
+      background-color: #dec9fb;
+    }
   }
 
   .calendar-day-head {
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    min-height: 20px;
   }
 
   .calendar-day-number {
-    font-size: 0.8125rem;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 1.4;
-    color: var(--text-muted);
+    line-height: 18px;
+    color: var(--text-main);
   }
 
-  .calendar-day--today .calendar-day-number {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.5rem;
-    height: 1.5rem;
-    padding: 0 0.25rem;
-    border-radius: 999px;
-    background-color: var(--accent);
-    color: var(--accent-contrast);
+  .calendar-events {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
   }
 
   /* --- Event pills --- */
   .calendar-pill {
     display: flex;
     align-items: baseline;
-    gap: 0.3rem;
+    gap: 4px;
     width: 100%;
     min-width: 0;
-    padding: 0.2rem 0.5rem;
+    padding: 3px 8px;
     border: none;
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+    background-color: rgba(138, 74, 228, 0.16);
     color: var(--text-main);
     font-family: var(--font-body);
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1.3;
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 15px;
     text-align: left;
+    overflow: hidden;
     cursor: pointer;
     transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
+      background-color 0.18s ease,
+      color 0.18s ease;
+  }
+
+  .calendar-pill--event {
+    background-color: rgba(40, 70, 110, 0.13);
   }
 
   .calendar-pill__time {
     flex: 0 0 auto;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--accent);
     font-variant-numeric: tabular-nums;
+    transition: color 0.18s ease;
+  }
+
+  .calendar-pill--event .calendar-pill__time {
+    color: var(--text-main);
   }
 
   .calendar-pill__title {
@@ -685,12 +940,11 @@ const data = toJsonScript({ min, max, entries, events });
     white-space: nowrap;
   }
 
-  .calendar-pill.is-cancelled {
-    opacity: 0.55;
-  }
-
-  .calendar-pill.is-cancelled .calendar-pill__title {
+  .calendar-pill.is-cancelled,
+  .calendar-pill.is-cancelled .calendar-pill__time {
+    color: var(--text-muted);
     text-decoration: line-through;
+    text-decoration-color: var(--text-muted);
   }
 
   @media (hover: hover) {
@@ -702,20 +956,36 @@ const data = toJsonScript({ min, max, entries, events });
     .calendar-pill:hover .calendar-pill__time {
       color: var(--accent-contrast);
     }
+
+    .calendar-pill--event:hover {
+      background-color: var(--text-main);
+      color: var(--accent-contrast);
+    }
+  }
+
+  .calendar-more {
+    display: inline-block;
+    padding: 1px 6px;
+    border: none;
+    background: none;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--accent);
+    text-align: left;
+    cursor: pointer;
   }
 
   .calendar-empty {
     margin: 0;
-    padding: 1.5rem;
-    border-top: 1px solid var(--calendar-line);
-    font-size: var(--fs-small);
-    color: var(--text-muted);
-    text-align: center;
+    padding: 1.5rem 0 0;
+    font-size: var(--fs-body);
+    font-style: italic;
+    color: var(--text-main);
   }
 
-  /* --- Detail dialog --- */
-  /* The <dialog> spans the viewport and centres the panel; the top layer puts
-     it above the sticky site header without z-index. */
+  /* --- Detail & Mobile Day-Overview <dialog> --- */
   .calendar-modal {
     position: fixed;
     inset: 0;
@@ -724,10 +994,11 @@ const data = toJsonScript({ min, max, entries, events });
     max-width: none;
     max-height: none;
     margin: 0;
-    padding: 1.25rem;
+    padding: 24px;
     border: 0;
     background: transparent;
     color: inherit;
+    overscroll-behavior: contain;
   }
 
   .calendar-modal[open] {
@@ -737,100 +1008,147 @@ const data = toJsonScript({ min, max, entries, events });
   }
 
   .calendar-modal::backdrop {
-    background-color: rgba(20, 30, 45, 0.5);
+    background-color: rgba(40, 70, 110, 0.34);
     backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
   }
 
   .calendar-modal__dialog {
     position: relative;
-    width: min(34rem, 100%);
-    max-height: min(85vh, 42rem);
+    width: min(620px, 100%);
+    max-height: calc(100dvh - 48px);
     overflow-y: auto;
-    padding: 2rem;
-    border-radius: 0.75rem;
-    background-color: var(--surface);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 26px 32px 32px;
+    border: none;
+    border-radius: 0;
+    background-color: var(--bg-main);
     color: var(--text-main);
-    box-shadow: 0 1.5rem 3rem rgba(20, 30, 45, 0.25);
+    box-shadow: 0 18px 44px rgba(40, 70, 110, 0.24);
     outline: none;
   }
 
-  .calendar-modal__close {
-    position: absolute;
-    top: 0.75rem;
-    right: 0.75rem;
+  .calendar-modal__top {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    padding: 0;
-    border: none;
-    border-radius: 50%;
-    background: none;
-    color: var(--text-muted);
-    font-family: var(--font-body);
-    font-size: 1.5rem;
-    line-height: 1;
-    cursor: pointer;
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 30px; /* Matches date → first entry on Socials Desktop */
   }
 
-  @media (hover: hover) {
-    .calendar-modal__close:hover {
-      background-color: var(--accent-soft);
-      color: var(--accent);
-    }
+  .calendar-modal__head-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
   }
 
   .calendar-modal__kicker {
-    margin: 0 0 0.35rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
+    display: block;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 1.15;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--accent);
   }
 
-  .calendar-modal__kicker.is-cancelled {
-    color: var(--warning);
+  .calendar-modal__date {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: var(--fs-h2); /* 26 desktop / 23 mobile — matches title */
+    line-height: 1.12;
+    color: var(--accent);
+  }
+
+  .calendar-modal__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.18s ease;
+  }
+
+  @media (hover: hover) {
+    .calendar-modal__close:hover {
+      opacity: 0.55;
+    }
+  }
+
+  .calendar-modal__entry + .calendar-modal__entry {
+    margin-top: 26px;
+    padding-top: 26px;
+    border-top: var(--rule-width) solid var(--rule-color);
   }
 
   .calendar-modal__title {
-    margin: 0 0 0.75rem;
-    padding-right: 2rem;
+    margin: 0;
     font-family: var(--font-display);
-    font-size: var(--fs-h2);
-    font-weight: 700;
-    line-height: 1.15;
+    font-weight: 800;
+    font-size: var(--fs-row); /* 26 desktop / 23 mobile */
+    line-height: 1.12;
     color: var(--text-main);
   }
 
-  .calendar-modal__meta,
-  .calendar-modal__location {
-    margin: 0 0 0.5rem;
-    font-size: var(--fs-small);
-    line-height: 1.35;
-    color: var(--text-muted);
+  .calendar-modal__subtitle {
+    margin: 4px 0 0;
+    font-family: var(--font-body);
+    font-weight: 400;
+    font-size: var(--fs-h3); /* 20 desktop / 18 mobile */
+    line-height: 1.25;
+    color: var(--text-main);
   }
 
-  .calendar-modal__location {
+  .calendar-modal__time {
     font-weight: 600;
-    color: var(--text-main);
   }
 
-  .calendar-modal__desc {
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--calendar-line);
+  .calendar-modal__notice {
+    margin: 5px 0 0;
+    font-family: var(--font-body);
+    font-weight: 600;
     font-size: var(--fs-small);
-    line-height: 1.5;
+    line-height: 1.24;
+    color: var(--accent);
+  }
+
+  .calendar-modal__notice-icon {
+    margin-right: 0.3rem;
+  }
+
+  .calendar-modal__tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin-top: 7px;
+  }
+
+  .calendar-modal__title + .calendar-modal__tags {
+    margin-top: 10px;
+  }
+
+  .calendar-modal__notice + .calendar-modal__tags {
+    margin-top: 8px;
+  }
+
+  .calendar-modal__text {
+    margin-top: 20px;
+    font-size: var(--fs-body);
+    line-height: 1.35;
     color: var(--text-main);
   }
 
   .calendar-modal__desc :where(p) {
-    margin: 0 0 0.75em;
+    margin: 0 0 10px;
   }
 
   .calendar-modal__desc :where(p:last-child) {
@@ -841,64 +1159,243 @@ const data = toJsonScript({ min, max, entries, events });
     color: var(--accent);
   }
 
-  .calendar-modal__desc :where(ul, ol) {
-    margin: 0 0 0.75em 1.25em;
-    padding: 0;
+  .calendar-modal__organizer {
+    margin: 10px 0 0;
+    font-weight: 600;
   }
 
-  /* --- Phone --- */
-  @media (max-width: 767px) {
-    .calendar-head {
-      padding: 0.45rem 0.7rem;
+  /* Cancelled entries in modal */
+  .calendar-modal__entry.is-cancelled .calendar-modal__title,
+  .calendar-modal__entry.is-cancelled .calendar-modal__subtitle,
+  .calendar-modal__item.is-cancelled .calendar-modal__title,
+  .calendar-modal__item.is-cancelled .calendar-modal__item-time,
+  .calendar-modal__item.is-cancelled .calendar-modal__subtitle {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--text-muted);
+  }
+
+  .calendar-modal__entry.is-cancelled .calendar-modal__text,
+  .calendar-modal__item.is-cancelled .calendar-modal__text,
+  .calendar-modal__item.is-cancelled .calendar-modal__expand-btn {
+    color: var(--text-muted);
+  }
+
+  .calendar-modal__entry.is-cancelled .calendar-modal__desc,
+  .calendar-modal__item.is-cancelled .calendar-modal__desc {
+    text-decoration: line-through;
+    text-decoration-color: var(--text-muted);
+  }
+
+  .calendar-modal__entry.is-cancelled .listing-tag,
+  .calendar-modal__item.is-cancelled .listing-tag {
+    background-color: var(--accent-muted);
+  }
+
+  /* --- Mobile Day-Overview Accordion inside Modal --- */
+  .calendar-modal__item {
+    padding: 19px 0;
+    border-bottom: 1px dashed var(--rule-color);
+    cursor: pointer;
+  }
+
+  .calendar-modal__item:first-child {
+    padding-top: 0;
+  }
+
+  .calendar-modal__item.is-expanded {
+    padding-bottom: 38px;
+  }
+
+  .calendar-modal__item:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .calendar-modal__item-head {
+    position: relative;
+    padding-right: 38px;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .calendar-modal__item-main {
+    min-width: 0;
+  }
+
+  .calendar-modal__item-time {
+    margin: 2px 0 0;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--fs-h3); /* 18 mobile */
+    line-height: 22px;
+    color: var(--text-main);
+  }
+
+  .calendar-modal__item:has(.calendar-modal__item-time) .calendar-modal__tags {
+    margin-top: 8px;
+  }
+
+  .calendar-modal__item:not(:has(.calendar-modal__item-time)) .calendar-modal__tags {
+    margin-top: 10px;
+  }
+
+  .calendar-modal__expand-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-main);
+    cursor: pointer;
+    transition: color 0.18s ease;
+  }
+
+  .calendar-modal__item.is-expanded .calendar-modal__expand-icon::after {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+
+  .calendar-modal__item:not(.is-cancelled).is-expanded .calendar-modal__title,
+  .calendar-modal__item:not(.is-cancelled).is-expanded .calendar-modal__expand-btn {
+    color: var(--accent);
+  }
+
+  .calendar-modal__item-details {
+    margin-top: 20px;
+  }
+
+  .calendar-modal__item-details[hidden] {
+    display: none;
+  }
+
+  .calendar-modal__item-details .calendar-modal__subtitle {
+    margin: 0 0 12px;
+  }
+
+  .calendar-modal__item-details .calendar-modal__text {
+    margin-top: 0;
+  }
+
+  /* --- Mobile (<= 1023px) --- */
+  @media (max-width: 1023px) {
+    .calendar-view {
+      margin-bottom: 3.4375rem; /* 55px Mobile */
     }
 
-    .calendar-title {
-      font-size: 1.0625rem;
+    .calendar-head {
+      padding: 11px 0 16px;
+      gap: 8px;
+    }
+
+    .calendar-head.is-stacked {
+      gap: 25px;
+      padding-bottom: 12px;
+    }
+
+    .calendar-controls {
+      gap: 8px;
     }
 
     .calendar-today {
-      padding: 0.15rem 0.5rem;
-      font-size: 0.6875rem;
+      font-size: var(--fs-small); /* 15px */
+    }
+
+    .calendar-nav-group {
+      gap: 2px;
     }
 
     .calendar-nav {
-      width: 1.5rem;
-      height: 1.5rem;
-      padding: 0.25rem;
+      width: 26px;
+      height: 26px;
+    }
+
+    .calendar-nav svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .calendar-close-view {
+      margin-left: 4px;
     }
 
     .calendar-weekday {
-      padding: 0.45rem 0.3rem;
-      font-size: 0.625rem;
+      font-size: 12px;
+      line-height: 16px;
     }
 
     .calendar-day {
-      min-height: 4.75rem;
-      padding: 0.25rem 0.25rem 0.35rem;
-      gap: 0.15rem;
+      min-height: 68px; /* Compact for 2 events on mobile */
+      padding: 4px 3px 5px;
+      gap: 3px;
+    }
+
+    .calendar-day-head {
+      min-height: 16px;
     }
 
     .calendar-day-number {
-      font-size: 0.6875rem;
+      font-size: 12px;
+      line-height: 15px;
     }
 
-    .calendar-day--today .calendar-day-number {
-      min-width: 1.25rem;
-      height: 1.25rem;
+    .calendar-events {
+      gap: 3px;
     }
 
+    /* Compact centered time pill on mobile (keep title in DOM for a11y/E2E) */
     .calendar-pill {
-      padding: 0.15rem 0.35rem;
-      font-size: 0.625rem;
-      gap: 0.2rem;
+      justify-content: center;
+      padding: 2px 3px;
+      font-size: 10px;
+      line-height: 12px;
+      gap: 0;
+    }
+
+    .calendar-pill.has-time .calendar-pill__title {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    .calendar-pill:not(.has-time) .calendar-pill__title {
+      font-weight: 600;
+      font-size: 9.5px;
+    }
+
+    .calendar-more {
+      padding: 0 2px;
+      font-size: 9.5px;
+      line-height: 11px;
+      text-align: center;
+    }
+
+    .calendar-modal {
+      padding: 16px;
     }
 
     .calendar-modal__dialog {
-      padding: 1.5rem 1.25rem;
+      padding: 20px 20px 24px;
+      max-height: calc(100dvh - 32px);
     }
 
-    .calendar-modal__title {
-      font-size: 1.375rem;
+    .calendar-modal__top {
+      margin-bottom: 36px; /* Matches date → first entry on Socials mobile */
+    }
+
+    .calendar-modal__tags {
+      margin-top: 8px;
+    }
+
+    .calendar-modal__title + .calendar-modal__tags {
+      margin-top: 10px;
     }
   }
 </style>

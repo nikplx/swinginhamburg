@@ -33,18 +33,25 @@ const { docs: organizations } = await payload.find({
     </div>
   </Fragment>
 
-  <h1 class="section-title">
-    {t("Tanzschulen", "Dancing Schools")}
-  </h1>
+  <div class="section-header">
+    <h1 class="section-title">
+      {t("Tanzschulen", "Dancing Schools")}
+    </h1>
+    <a href={`/${locale}/map?angebot=tanzschulen`} class="section-map-link">
+      <span aria-hidden="true">→</span>
+      <span>{t("KARTE", "MAP")}</span>
+    </a>
+  </div>
 
   {
     organizations.length > 0 ? (
-      <ResponsiveList anchor>
+      <ResponsiveList anchor variant="dashed-top">
         {organizations.map((organization) => (
           <ResponsiveListItem
             title={organization.name}
             id={organization.slug}
             isOpen={false}
+            size="row"
             indicator="plus">
             <div class="organization-body">
               <RichText html={organization.descriptionHtml} />
@@ -63,7 +70,7 @@ const { docs: organizations } = await payload.find({
               {organization.defaultLocation?.address && (
                 <p class="organization-location">
                   {organization.defaultLocation.name}
-                  {organization.defaultLocation.name && " | "}
+                  {organization.defaultLocation.name && ", "}
                   {organization.defaultLocation.address}
                 </p>
               )}
@@ -78,13 +85,42 @@ const { docs: organizations } = await payload.find({
 </Layout>
 
 <style>
-  .section-title {
-    font-family: var(--font-body);
-    font-size: var(--fs-h1);
-    font-weight: 700;
-    line-height: 1.2;
-    letter-spacing: -0.01em;
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
     margin: 0 0 3.5rem 0;
+  }
+
+  .section-title {
+    font-family: var(--font-display);
+    font-size: var(--fs-h1);
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+
+  .section-map-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-family: var(--font-body);
+    font-size: var(--fs-body);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.03em;
+    color: var(--text-main);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.18s ease;
+  }
+
+  @media (hover: hover) {
+    .section-map-link:hover {
+      color: var(--accent);
+    }
   }
 
   .sidebar-copy :global(p) {
@@ -119,9 +155,12 @@ const { docs: organizations } = await payload.find({
   }
 
   @media (max-width: 1023px) {
+    .section-header {
+      margin-bottom: 1.5rem;
+    }
+
     .section-title {
-      font-size: var(--fs-h2);
-      margin-bottom: 2rem;
+      font-size: var(--fs-h1);
     }
   }
 </style>

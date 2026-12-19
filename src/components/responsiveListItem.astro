@@ -1,40 +1,65 @@
 ---
 interface Props {
   title: string;
+  /** Highlight the section heading in the accent colour (e.g. today's date). */
+  highlight?: boolean;
   id?: string;
   isOpen?: boolean;
-  /** "plus" shows the circled ± control from the design (used on Tanzschulen) */
+  /** "plus" shows the circled ± control from the design */
   indicator?: "none" | "plus";
-  /** Short marker shown at the right edge of the header (e.g. "← TODAY"). */
-  aside?: string;
+  /** When false, renders a static (non-collapsible) section heading (Socials/Events dates). */
+  collapsible?: boolean;
+  /** "heading" uses 32/28px (day/date sections), "row" uses 26/23px (schools/dances). */
+  size?: "heading" | "row";
 }
 
 const {
   title,
+  highlight = false,
   id,
   isOpen = false,
   indicator = "none",
-  aside,
+  collapsible = true,
+  size = "heading",
 } = Astro.props;
 ---
 
-<div class={`list-group responsive-item ${isOpen ? "open" : ""}`} id={id}>
-  <button
-    class="group-header responsive-item-header"
-    aria-expanded={isOpen ? "true" : "false"}>
-    <span class="list-header-text">
-      <span class="list-label">{title}</span>
-    </span>
-    {aside && <span class="list-aside">{aside}</span>}
+<div
+  class:list={[
+    "list-group",
+    "responsive-item",
+    `list-group--${size}`,
     {
-      indicator === "plus" && (
-        <span class="toggle-mark" aria-hidden="true">
-          <span class="toggle-mark-h" />
-          <span class="toggle-mark-v" />
+      open: isOpen || !collapsible,
+      "is-static": !collapsible,
+      "is-highlighted": highlight,
+    },
+  ]}
+  id={id}>
+  {
+    collapsible ? (
+      <button
+        type="button"
+        class="group-header responsive-item-header"
+        aria-expanded={isOpen ? "true" : "false"}>
+        <span class="list-header-text">
+          <span class="list-label">{title}</span>
         </span>
-      )
-    }
-  </button>
+        {indicator === "plus" && (
+          <span class="toggle-mark" aria-hidden="true">
+            <span class="toggle-mark-h" />
+            <span class="toggle-mark-v" />
+          </span>
+        )}
+      </button>
+    ) : (
+      <div class="group-header group-header--static">
+        <h2 class="list-header-text">
+          <span class="list-label">{title}</span>
+        </h2>
+      </div>
+    )
+  }
   <div class="list-content responsive-content">
     <div class="centered-list responsive-content-inner">
       <slot />
@@ -44,7 +69,7 @@ const {
 
 <style>
   .responsive-content-inner {
-    padding-bottom: 0.5rem;
+    padding-bottom: 0;
   }
 
   .list-group {
@@ -58,7 +83,7 @@ const {
     width: 100%;
     background: none;
     border: none;
-    padding: 0.6875rem 0;
+    padding: 0.6875rem 0 2.8125rem; /* 11px top, 45px closed bottom (65 - 20) */
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -67,6 +92,17 @@ const {
     color: var(--text-main);
     text-align: left;
     font: inherit;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .group-header--static {
+    cursor: default;
+    padding: 0.6875rem 0 1.875rem; /* 11px top, 30px to first entry */
+  }
+
+  .responsive-item.open:not(.is-static) .group-header {
+    padding-bottom: 1.875rem; /* 30px to first entry when open */
   }
 
   .list-header-text {
@@ -74,56 +110,56 @@ const {
     flex-direction: column;
     gap: 0.125rem;
     min-width: 0;
+    margin: 0;
   }
 
   .list-label {
     font-family: var(--font-display);
-    font-size: var(--fs-row);
-    font-weight: 700;
-    line-height: 1.1;
+    font-size: var(--fs-h1);
+    font-weight: 800;
+    line-height: 1.22;
     letter-spacing: -0.01em;
-    transition: color 0.15s ease;
+    transition: color 0.18s ease;
   }
 
-  .list-aside {
-    flex: 0 0 auto;
-    margin-left: auto;
-    font-family: var(--font-body);
-    font-size: 0.6875rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    line-height: 1.2;
-    text-transform: uppercase;
-    white-space: nowrap;
+  .list-group--row .list-label {
+    font-size: var(--fs-row);
+    line-height: 1.12;
+  }
+
+  .list-group.is-highlighted .list-label {
     color: var(--accent);
   }
 
-  .group-header:hover .list-label {
+  @media (hover: hover) {
+    .responsive-item:not(.open):not(.is-static) .group-header:hover .list-label,
+    .responsive-item:not(.open):not(.is-static) .group-header:hover .toggle-mark {
+      color: var(--text-muted);
+      border-color: var(--text-muted);
+    }
+  }
+
+  .responsive-item.open:not(.is-static) .list-label {
     color: var(--accent);
   }
 
-  .responsive-item.open .list-label {
-    color: var(--accent);
-  }
-
-  /* Circled ± control */
+  /* Circled ± control (exact 25pt desktop / 20pt mobile matching icon-plus.svg) */
   .toggle-mark {
     position: relative;
     flex: 0 0 auto;
-    width: 2.125rem;
-    height: 2.125rem;
-    border: var(--rule-width) solid var(--rule-color);
+    width: var(--circle-icon-size);
+    height: var(--circle-icon-size);
+    border: 2px solid currentColor;
     border-radius: 50%;
     color: var(--rule-color);
     display: grid;
     place-items: center;
     transition:
-      color 0.15s ease,
-      border-color 0.15s ease;
+      color 0.18s ease,
+      border-color 0.18s ease;
   }
 
-  .group-header:hover .toggle-mark,
-  .responsive-item.open .toggle-mark {
+  .responsive-item.open:not(.is-static) .toggle-mark {
     color: var(--accent);
     border-color: var(--accent);
   }
@@ -132,25 +168,78 @@ const {
   .toggle-mark-v {
     position: absolute;
     background-color: currentColor;
-    border-radius: 1px;
     transition:
       transform 0.2s ease,
       opacity 0.2s ease;
   }
 
   .toggle-mark-h {
-    width: 0.875rem;
+    width: 48%;
     height: 2px;
   }
 
   .toggle-mark-v {
     width: 2px;
-    height: 0.875rem;
+    height: 48%;
   }
 
   .responsive-item.open .toggle-mark-v {
     transform: scaleY(0);
     opacity: 0;
+  }
+
+  /* Dashed list variants (Tanzschulen & Neu hier? dance table) */
+  :global(.responsive-list--dashed-top) .list-group,
+  :global(.responsive-list--dashed-inner) .list-group {
+    border-top: none;
+    border-bottom: 1px dashed var(--rule-color);
+  }
+
+  :global(.responsive-list--dashed-top) .list-group:last-child,
+  :global(.responsive-list--dashed-inner) .list-group:last-child {
+    border-bottom: none;
+  }
+
+  :global(.responsive-list--dashed-top) .group-header {
+    padding: 0.875rem 0 1.25rem; /* 14px / 20px optically symmetrical */
+    align-items: flex-start;
+  }
+
+  :global(.responsive-list--dashed-top) .list-group:first-child .group-header {
+    padding-top: 0.6875rem; /* 11px below 3px top rule */
+  }
+
+  :global(.responsive-list--dashed-top) .responsive-item.open .group-header {
+    padding-bottom: 1rem;
+  }
+
+  :global(.responsive-list--dashed-top) .responsive-item.open .responsive-content-inner {
+    padding-bottom: 3.25rem; /* 52px expanded */
+  }
+
+  :global(.responsive-list--dashed-inner) .group-header {
+    padding: 1.0625rem 0; /* 17px */
+    align-items: center;
+  }
+
+  :global(.responsive-list--dashed-inner) .list-group:first-child .group-header {
+    padding-top: 0;
+  }
+
+  :global(.responsive-list--dashed-inner) .list-group:last-child .group-header {
+    padding-bottom: 0;
+  }
+
+  :global(.responsive-list--dashed-inner) .responsive-item.open .group-header {
+    padding-bottom: 0.875rem;
+  }
+
+  :global(.responsive-list--dashed-inner) .responsive-item.open .responsive-content-inner {
+    padding-bottom: 2.375rem; /* 38px */
+  }
+
+  :global(.responsive-list--dashed-inner) .list-group:last-child.open .responsive-content-inner {
+    padding-bottom: 0;
   }
 
   /* Collapse animation */
@@ -161,10 +250,38 @@ const {
   }
 
   .responsive-item.open .list-content {
-    max-height: 120rem;
+    max-height: 240rem;
+  }
+
+  .list-group.is-static .list-content {
+    max-height: none;
+    overflow: visible;
   }
 
   .list-content > .centered-list {
     min-height: 0;
+  }
+
+  @media (max-width: 1023px) {
+    .group-header {
+      padding: 0.6875rem 0 2.25rem; /* 11px top, 36px closed (55 - 19) */
+    }
+
+    .group-header--static,
+    .responsive-item.open:not(.is-static) .group-header {
+      padding-bottom: 2.25rem; /* 36px to first entry on mobile */
+    }
+
+    :global(.responsive-list--dashed-top) .group-header {
+      padding: 1.1875rem 0; /* 19px / 19px on mobile */
+    }
+
+    :global(.responsive-list--dashed-top) .list-group:first-child .group-header {
+      padding-top: 0.8125rem; /* 13px below 3px top rule */
+    }
+
+    :global(.responsive-list--dashed-top) .responsive-item.open .responsive-content-inner {
+      padding-bottom: 2.375rem; /* 38px */
+    }
   }
 </style>

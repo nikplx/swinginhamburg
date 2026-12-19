@@ -20,14 +20,14 @@ const otherLocaleLink = currentPath.replace(`/${locale}`, `/${otherLocale}`);
 
 const labelsByLocale: Record<Locale, Record<string, string>> = {
   de: {
-    index: "Socials / Events / Kurse",
+    index: "Socials | Events | Kurse",
     map: "Karte",
-    organizations: "Lernen",
+    organizations: "Tanzschulen",
     swing: "Neu hier?",
     about: "Über uns",
   },
   en: {
-    index: "Socials / Events / Classes",
+    index: "Socials | Events | Classes",
     map: "Map",
     organizations: "Schools",
     swing: "Get started",
@@ -76,7 +76,7 @@ const navItems = [
         href={locale === "de" ? currentPath : otherLocaleLink}
         class={locale === "de" ? "active" : ""}
         hreflang="de">DE</a
-      ><span class="lang-divider">/</span><a
+      ><span class="lang-divider" aria-hidden="true"></span><a
         href={locale === "en" ? currentPath : otherLocaleLink}
         class={locale === "en" ? "active" : ""}
         hreflang="en">EN</a

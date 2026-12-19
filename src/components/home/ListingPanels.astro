@@ -56,9 +56,11 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
               hidden={group.entries.length > 0 && group.entries.every((entry) => entry.focusOnly)}>
               <ResponsiveListItem
                 title={group.title}
+                highlight={group.highlight}
                 id={group.id}
-                aside={group.aside}
-                isOpen={group.isOpen}>
+                isOpen={group.isOpen}
+                collapsible={panel.tab === "classes"}
+                indicator={panel.tab === "classes" ? "plus" : "none"}>
                 {group.entries.length > 0 ? (
                   <div class="centered-list">
                     {group.entries.map((entry) => (
@@ -157,18 +159,37 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
         if (entries.length === 0) continue;
 
         let groupHasMatch = false;
+        const visibleEntries: HTMLElement[] = [];
         for (const entry of entries) {
           const focusOnly = entry.dataset.focusOnly !== undefined;
           const match =
             matchesFilters((entry.dataset.tags ?? "").split(",").filter(Boolean), filters) &&
             (eventId === null ? !focusOnly : entry.dataset.eventId === eventId);
           entry.hidden = !match;
+          entry.classList.remove("is-first-visible", "is-last-visible");
+          if (match) visibleEntries.push(entry);
           groupHasMatch ||= match;
+        }
+
+        if (visibleEntries.length > 0) {
+          visibleEntries[0].classList.add("is-first-visible");
+          visibleEntries[visibleEntries.length - 1].classList.add("is-last-visible");
+        }
+
+        if (eventId !== null && visibleEntries.length === 1) {
+          const accordion = visibleEntries[0].querySelector<HTMLElement>("[data-entry-accordion]");
+          const details = accordion?.querySelector<HTMLElement>("[data-entry-details]");
+          const trigger = accordion?.querySelector<HTMLButtonElement>("[data-entry-toggle]");
+          if (accordion && details && !accordion.classList.contains("is-expanded")) {
+            accordion.classList.add("is-expanded");
+            details.hidden = false;
+            trigger?.setAttribute("aria-expanded", "true");
+          }
         }
 
         group.hidden = !groupHasMatch;
         panelHasMatch ||= groupHasMatch;
-        const item = group.querySelector(".responsive-item");
+        const item = group.querySelector(".responsive-item:not(.is-static)");
         if (narrowed && groupHasMatch && item) setAccordionOpen(item, true);
       }
 
@@ -215,10 +236,17 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
 
   .no-event-today {
     margin: 0;
-    padding: 0.75rem 0 1rem;
+    padding: 0 0 4.0625rem; /* 65px to next 3px rule */
     font-size: var(--fs-body);
-    color: var(--text-muted);
+    color: var(--text-main);
+    font-style: italic;
     text-align: left;
+  }
+
+  @media (max-width: 1023px) {
+    .no-event-today {
+      padding-bottom: 3.4375rem; /* 55px mobile */
+    }
   }
 
   .no-match {
