@@ -17,18 +17,18 @@ const { locale, danceFilters } = Astro.props;
 const t = (de: string, en: string) => (locale === "en" ? en : de);
 
 const tabs: { key: Tab; label: string }[] = [
-  { key: "socials", label: "SOCIALS" },
-  { key: "events", label: "EVENTS" },
-  { key: "classes", label: t("KURSE", "CLASSES") },
+  { key: "socials", label: "Socials" },
+  { key: "events", label: "Events" },
+  { key: "classes", label: t("Kurse", "Classes") },
 ];
 ---
 
-<div class="tabs-header">
+<div class="tabs-header" data-responsive-tabs-header>
   <div class="page-tabs" role="tablist">
     {
       tabs.map((tab, index) => (
         <>
-          {index > 0 && <span class="tab-separator" aria-hidden="true">/</span>}
+          {index > 0 && <span class="title-pipe tab-separator" aria-hidden="true"></span>}
           <button
             id={`tab-${tab.key}`}
             class:list={["tab", { active: index === 0 }]}
@@ -65,6 +65,7 @@ const tabs: { key: Tab; label: string }[] = [
           aria-label={t("Filter umschalten", "Toggle filters")}
           data-filter-toggle>
           <FilterIcon />
+          <span class="filter-toggle__badge" data-filter-badge hidden></span>
         </button>
       )
     }
@@ -95,7 +96,11 @@ const tabs: { key: Tab; label: string }[] = [
   const filterTags = [...document.querySelectorAll<HTMLButtonElement>(".filter-panel [data-filter]")];
   const calendarToggle = document.querySelector<HTMLButtonElement>("[data-calendar-toggle]");
   const filterToggle = document.querySelector<HTMLButtonElement>("[data-filter-toggle]");
+  const filterBadge = document.querySelector<HTMLElement>("[data-filter-badge]");
   const filterPanel = document.getElementById("filter-panel");
+  const tabsHeader = document.querySelector<HTMLElement>("[data-responsive-tabs-header]");
+  const pageTabs = tabsHeader?.querySelector<HTMLElement>(".page-tabs");
+  const headerControls = tabsHeader?.querySelector<HTMLElement>(".header-controls");
 
   for (const button of tabButtons) {
     button.addEventListener("click", () => {
@@ -133,7 +138,34 @@ const tabs: { key: Tab; label: string }[] = [
     const calendarOpen = state.view === "calendar";
     calendarToggle?.classList.toggle("active", calendarOpen);
     calendarToggle?.setAttribute("aria-pressed", String(calendarOpen));
+
+    const activeCount = state.filters.size;
+    filterToggle?.classList.toggle("has-active-filters", activeCount > 0);
+    if (filterBadge) {
+      filterBadge.textContent = activeCount > 0 ? String(activeCount) : "";
+      filterBadge.hidden = activeCount === 0;
+    }
   });
+
+  // Stack icons onto a second row on narrow screens only when gap < 50px.
+  const syncTabsStacking = () => {
+    if (!tabsHeader || !pageTabs || !headerControls) return;
+    if (window.innerWidth > 1023) {
+      tabsHeader.classList.remove("is-stacked");
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(pageTabs);
+    const tabsWidth = range.getBoundingClientRect().width || pageTabs.scrollWidth;
+    const controlsWidth = headerControls.getBoundingClientRect().width;
+    const availableGap = tabsHeader.clientWidth - tabsWidth - controlsWidth;
+    tabsHeader.classList.toggle("is-stacked", availableGap < 50);
+  };
+
+  syncTabsStacking();
+  document.fonts?.ready.then(syncTabsStacking);
+  window.addEventListener("resize", syncTabsStacking);
+  if (tabsHeader) new ResizeObserver(syncTabsStacking).observe(tabsHeader);
 </script>
 
 <style>
@@ -141,19 +173,30 @@ const tabs: { key: Tab; label: string }[] = [
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1.5rem;
+    gap: 1rem;
     margin-bottom: 3.5rem;
   }
 
+  .tabs-header.is-stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.1875rem;
+  }
+
+  .tabs-header.is-stacked .header-controls {
+    align-self: flex-end;
+  }
+
   .page-tabs {
-    display: flex;
-    align-items: baseline;
-    gap: 0.25rem;
-    font-family: var(--font-body);
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    font-family: var(--font-display);
     font-size: var(--fs-h1);
-    font-weight: 700;
-    line-height: 1.2;
+    font-weight: 800;
+    line-height: 1.25;
     letter-spacing: -0.01em;
+    white-space: nowrap;
   }
 
   button.tab {
@@ -163,86 +206,119 @@ const tabs: { key: Tab; label: string }[] = [
     font: inherit;
     cursor: pointer;
     color: var(--text-muted);
-    transition: color 0.2s ease;
+    transition: color 0.18s ease;
   }
 
   button.tab.active {
-    color: var(--text-main);
+    color: var(--accent);
   }
 
   @media (hover: hover) {
-    button.tab:hover {
-      color: var(--accent);
+    button.tab:not(.active):hover {
+      color: var(--text-main);
     }
   }
 
   .tab-separator {
     color: var(--text-muted);
-    font-weight: 400;
   }
 
   .filter-toggle {
+    position: relative;
     background: none;
     border: none;
+    border-radius: 8px;
     cursor: pointer;
     color: var(--text-main);
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.25rem;
+    padding: 6px;
+    margin: -6px;
     flex: 0 0 auto;
-    transition: color 0.15s ease;
+    transition:
+      color 0.18s ease,
+      background-color 0.18s ease;
   }
 
   .filter-toggle :global(svg) {
-    width: 1.75rem;
-    height: auto;
+    width: 33px;
+    height: 33px;
+    display: block;
   }
 
   @media (hover: hover) {
     .filter-toggle:hover {
-      color: var(--accent);
+      color: var(--text-main);
+      background-color: rgba(138, 74, 228, 0.1);
     }
   }
 
-  .header-controls {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex: 0 0 auto;
+  .filter-toggle[aria-expanded="true"],
+  .calendar-toggle.active {
+    color: var(--text-main);
+    background-color: rgba(138, 74, 228, 0.14);
   }
 
-  .calendar-toggle.active {
+  .filter-toggle.has-active-filters {
     color: var(--accent);
+  }
+
+  .filter-toggle__badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background-color: var(--accent);
+    color: var(--accent-contrast);
+    font-family: var(--font-body);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .filter-toggle__badge[hidden] {
+    display: none;
+  }
+
+  .header-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.125rem;
+    flex: 0 0 auto;
   }
 
   /* --- Filter panel --- */
   .filter-panel {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.5rem 0.625rem;
     max-height: 0;
     margin-bottom: 0;
     opacity: 0;
     overflow: hidden;
     pointer-events: none;
     transition:
-      max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 0.3s ease-in-out,
-      margin-bottom 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+      max-height 0.3s ease,
+      opacity 0.2s ease,
+      margin-bottom 0.25s ease;
   }
 
   .filter-panel.open {
-    max-height: 20rem;
-    margin-bottom: 2.5rem;
+    max-height: 24rem;
+    margin-bottom: 3rem;
     opacity: 1;
     pointer-events: auto;
   }
 
   .filter-panel .listing-tag {
-    background-color: transparent;
-    color: var(--text-main);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    background-color: var(--text-main);
+    color: var(--accent-contrast);
   }
 
   .filter-panel .listing-tag.selected {
@@ -251,50 +327,34 @@ const tabs: { key: Tab; label: string }[] = [
   }
 
   @media (hover: hover) {
-    .filter-panel .listing-tag:hover {
-      background-color: var(--accent);
+    .filter-panel .listing-tag:not(.selected):hover {
+      background-color: var(--text-muted);
       color: var(--accent-contrast);
     }
   }
 
   @media (max-width: 1023px) {
     .tabs-header {
-      margin-bottom: 2rem;
-    }
-
-    .page-tabs {
-      font-size: var(--fs-h2);
-    }
-  }
-
-  @media (max-width: 767px) {
-    /* Tabs stay on one line; the icon buttons drop to their own row so the
-       filter control is never pushed off the edge. */
-    .tabs-header {
-      flex-wrap: wrap;
-      gap: 0.5rem;
       margin-bottom: 1.5rem;
     }
 
     .page-tabs {
-      flex: 1 1 100%;
-      font-size: 1.375rem; /* 22 */
-      column-gap: 0.125rem;
-      margin-bottom: 0.5rem;
+      font-size: min(var(--fs-h1), 7.2vw);
     }
 
     .header-controls {
-      flex: 1 1 100%;
-      justify-content: flex-end;
-      gap: 0.25rem;
+      gap: 0.75rem;
     }
 
     .filter-toggle {
-      padding: 0.125rem;
+      min-width: 40px;
+      min-height: 40px;
+      margin: -6px 0;
     }
 
     .filter-toggle :global(svg) {
-      width: 1.5rem; /* 24 */
+      width: 26px;
+      height: 26px;
     }
   }
 </style>

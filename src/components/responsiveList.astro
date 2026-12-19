@@ -4,12 +4,14 @@ interface Props {
   exclusiveOpen?: boolean;
   /** Marks the list as the anchor for the sidebar wave alignment. */
   anchor?: boolean;
+  /** Border style: "sections" (3px top per group), "dashed-top" (3px top + 1px dashed items), "dashed-inner" (1px dashed between items only). */
+  variant?: "sections" | "dashed-top" | "dashed-inner";
 }
 
-const { exclusiveOpen = true, anchor = false } = Astro.props;
+const { exclusiveOpen = true, anchor = false, variant = "sections" } = Astro.props;
 ---
 <div
-  class="responsive-list"
+  class:list={["responsive-list", `responsive-list--${variant}`]}
   data-exclusive-open={exclusiveOpen.toString()}
   data-sidebar-anchor={anchor ? "" : undefined}>
   <slot />
@@ -64,7 +66,12 @@ const { exclusiveOpen = true, anchor = false } = Astro.props;
     margin: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    border-bottom: var(--rule-width) solid var(--rule-color);
+    /* No closing thick bottom line on the right column */
+    border-bottom: none;
+  }
+
+  .responsive-list--dashed-top {
+    border-top: var(--rule-width) solid var(--rule-color);
   }
 
   .responsive-list + :global(*) {

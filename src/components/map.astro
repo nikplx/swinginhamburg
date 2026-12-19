@@ -12,7 +12,7 @@ import {
   type Weekday,
 } from "../lib/occurrences";
 import { areaLabel, shortAddress } from "../lib/location";
-import { toJsonScript } from "../utils";
+import { payload, toJsonScript } from "../utils";
 
 interface Props {
   locale: Locale;
@@ -20,11 +20,26 @@ interface Props {
 const { locale } = Astro.props;
 
 const from = todayInBerlin();
-const { occurrences, unavailable } = await fetchOccurrences({
-  from,
-  to: addDays(from, 90),
-  locale,
-});
+const [{ occurrences, unavailable }, schoolsResult] = await Promise.all([
+  fetchOccurrences({
+    from,
+    to: addDays(from, 90),
+    locale,
+  }),
+  payload
+    .find({
+      collection: "organizations",
+      locale,
+      limit: 200,
+      sort: "name",
+      depth: 0,
+      where: { kind: { equals: "school" } },
+    })
+    .catch((error) => {
+      console.error("[map] organizations failed:", error);
+      return { docs: [] };
+    }),
+]);
 
 export interface MapEvent {
   eventId: string;
@@ -35,6 +50,13 @@ export interface MapEvent {
   danceTags: string[];
 }
 
+export interface MapSchool {
+  name: string;
+  slug: string;
+  danceTags: string[];
+  weekdays: Weekday[];
+}
+
 export interface MapLocation {
   /** Popup heading: venue name, else the area. */
   place: string | null;
@@ -42,32 +64,65 @@ export interface MapLocation {
   addressLine: string | null;
   coordinates: [number, number];
   events: MapEvent[];
+  schools: MapSchool[];
+}
+
+// Track dance styles & weekdays per school slug from their scheduled occurrences.
+const schoolMeta = new Map<string, { dances: Set<string>; weekdays: Set<Weekday> }>();
+for (const occurrence of occurrences) {
+  const tags = danceKeys(occurrence.event);
+  const weekday = berlinWeekday(occurrence.start);
+  for (const org of occurrence.event.organizers) {
+    if (!org.slug) continue;
+    let entry = schoolMeta.get(org.slug);
+    if (!entry) {
+      entry = { dances: new Set(), weekdays: new Set() };
+      schoolMeta.set(org.slug, entry);
+    }
+    for (const tag of tags) entry.dances.add(tag);
+    entry.weekdays.add(weekday);
+  }
 }
 
 // One marker per venue, listing every event happening there once per weekday.
-const venues = new Map<string, MapLocation & { seen: Set<string> }>();
+const venues = new Map<string, MapLocation & { seen: Set<string>; seenSchools: Set<string> }>();
 const mappedOccurrences = occurrences.filter(
   ({ event }) => event.location?.lat != null && event.location?.lng != null,
 );
 
-for (const occurrence of mappedOccurrences) {
-  const { event } = occurrence;
-  const location = event.location!;
-  const { lat, lng } = location;
-  const weekday = berlinWeekday(occurrence.start);
-
+const ensureVenue = (
+  lat: number,
+  lng: number,
+  place: string | null,
+  addressLine: string | null,
+) => {
   const venueKey = `${lat}|${lng}`;
   let venue = venues.get(venueKey);
   if (!venue) {
     venue = {
-      place: location.name || areaLabel(location),
-      addressLine: shortAddress(location),
-      coordinates: [lat!, lng!],
+      place,
+      addressLine,
+      coordinates: [lat, lng],
       events: [],
+      schools: [],
       seen: new Set(),
+      seenSchools: new Set(),
     };
     venues.set(venueKey, venue);
   }
+  return venue;
+};
+
+for (const occurrence of mappedOccurrences) {
+  const { event } = occurrence;
+  const location = event.location!;
+  const weekday = berlinWeekday(occurrence.start);
+  const venue = ensureVenue(
+    location.lat!,
+    location.lng!,
+    location.name || areaLabel(location),
+    shortAddress(location),
+  );
 
   const eventKey = `${occurrence.eventId}|${weekday}`;
   if (venue.seen.has(eventKey)) continue;
@@ -86,8 +141,37 @@ for (const occurrence of mappedOccurrences) {
   });
 }
 
-const locations: MapLocation[] = [...venues.values()].map(({ seen, ...venue }) => venue);
+for (const school of schoolsResult.docs ?? []) {
+  const loc = school.defaultLocation;
+  if (!loc || loc.lat == null || loc.lng == null) continue;
+  const venue = ensureVenue(
+    loc.lat,
+    loc.lng,
+    loc.name || school.name || areaLabel(loc),
+    shortAddress(loc),
+  );
+  if (venue.seenSchools.has(school.slug)) continue;
+  venue.seenSchools.add(school.slug);
+  const meta = schoolMeta.get(school.slug);
+  venue.schools.push({
+    name: school.name,
+    slug: school.slug,
+    danceTags: meta ? [...meta.dances] : [],
+    weekdays: meta ? [...meta.weekdays] : [],
+  });
+}
+
+const locations: MapLocation[] = [...venues.values()].map(
+  ({ seen, seenSchools, ...venue }) => venue,
+);
 const danceFilters = collectDanceFilters(mappedOccurrences);
+
+const offerButtons: { key: string; de: string; en: string }[] = [
+  { key: "all", de: "Alle", en: "All" },
+  { key: "socials", de: "Socials", en: "Socials" },
+  { key: "events", de: "Events", en: "Events" },
+  { key: "tanzschulen", de: "Tanzschulen", en: "Schools" },
+];
 
 const dayButtons: { key: Weekday; de: string; en: string }[] = [
   { key: "monday", de: "Mo", en: "Mon" },
@@ -118,53 +202,107 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
     type="button"
     aria-expanded="false"
     aria-controls="map-filter-panel">
-    <FilterIcon class="filter-icon" strokeWidth={1.5} width={20} height={20} />
-    {locale === "de" ? "Filter" : "Filters"}
+    <FilterIcon class="filter-icon" strokeWidth={1.6} width={22} height={22} />
+    <span>{locale === "de" ? "Filter" : "Filters"}</span>
+    <span class="mobile-filter-count" data-map-filter-count hidden></span>
   </button>
 
+  <div class="map-filter-backdrop" data-map-filter-backdrop></div>
+
   <div class="filter-panel" id="map-filter-panel">
-    <div class="filter-header-mobile">
-      <h3>{locale === "de" ? "Filter" : "Filters"}</h3>
+    <div class="map-filter-controls">
+      <button
+        class="map-filter-collapsed-trigger"
+        type="button"
+        data-map-expand-desktop
+        aria-label={locale === "de" ? "Filter öffnen" : "Open filters"}>
+        <FilterIcon class="filter-icon" strokeWidth={1.43} width={28} height={28} />
+        <span class="map-filter-collapsed-count" data-map-filter-count-desktop hidden></span>
+      </button>
+
+      <button
+        class="map-filter-collapse-desktop"
+        type="button"
+        data-map-collapse-desktop
+        aria-expanded="true"
+        aria-label={locale === "de" ? "Filter ein- oder ausblenden" : "Toggle filters"}>
+        <span class="sih-circle-icon sih-circle-icon--close map-collapse-icon" aria-hidden="true"></span>
+      </button>
+
       <button
         class="close-filter-btn"
         type="button"
         aria-label={locale === "de" ? "Filter schließen" : "Close filters"}>
-        ✕
+        <span class="sih-circle-icon sih-circle-icon--close" aria-hidden="true"></span>
       </button>
     </div>
 
-    {
-      danceFilters.length > 0 && (
-        <div class="filter-section">
-          <h3 class="filter-heading">{locale === "de" ? "Nach Tanz" : "By Dance"}</h3>
-          <div class="dance-filter-options">
-            {danceFilters.map((dance) => (
+    <div class="map-filter-body" data-map-filter-body>
+      <div class="filter-section">
+        <p class="filter-heading">{locale === "de" ? "Nach Angebot" : "By Category"}</p>
+        <div class="filter-pill-row">
+          {
+            offerButtons.map((offer, index) => (
               <button
-                class="listing-tag filter-tag"
+                class:list={["listing-tag", "map-pill", { selected: index === 0 }]}
+                type="button"
+                aria-pressed={index === 0 ? "true" : "false"}
+                data-offer={offer.key}>
+                {offer[locale]}
+              </button>
+            ))
+          }
+        </div>
+      </div>
+
+      {
+        danceFilters.length > 0 && (
+          <div class="filter-section">
+            <p class="filter-heading">{locale === "de" ? "Nach Tanz" : "By Dance"}</p>
+            <div class="filter-pill-row">
+              <button
+                class="listing-tag map-pill selected"
+                type="button"
+                aria-pressed="true"
+                data-dance-all>
+                {locale === "de" ? "Alle" : "All"}
+              </button>
+              {danceFilters.map((dance) => (
+                <button
+                  class="listing-tag map-pill filter-tag"
+                  type="button"
+                  aria-pressed="false"
+                  data-filter={dance.slug}>
+                  {dance.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      }
+
+      <div class="filter-section">
+        <p class="filter-heading">{locale === "de" ? "Nach Tag" : "By Day"}</p>
+        <div class="filter-pill-row">
+          <button
+            class="listing-tag map-pill filter-btn active selected"
+            type="button"
+            aria-pressed="true"
+            data-day="all">
+            {locale === "de" ? "Alle" : "All"}
+          </button>
+          {
+            dayButtons.map((day) => (
+              <button
+                class="listing-tag map-pill filter-btn"
                 type="button"
                 aria-pressed="false"
-                data-filter={dance.slug}>
-                {dance.name}
+                data-day={day.key}>
+                {day[locale]}
               </button>
-            ))}
-          </div>
+            ))
+          }
         </div>
-      )
-    }
-
-    <div class="filter-section">
-      <h3 class="filter-heading">{locale === "de" ? "Nach Tag" : "By Day"}</h3>
-      <div class="day-filter-row">
-        <button class="filter-btn active" type="button" aria-pressed="true" data-day="all">
-          {locale === "de" ? "Alle" : "All"}
-        </button>
-        {
-          dayButtons.map((day) => (
-            <button class="filter-btn" type="button" aria-pressed="false" data-day={day.key}>
-              {day[locale]}
-            </button>
-          ))
-        }
       </div>
     </div>
   </div>
@@ -174,7 +312,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
 <script>
   import L from "leaflet";
-  import type { MapEvent, MapLocation } from "./map.astro";
+  import type { MapEvent, MapLocation, MapSchool } from "./map.astro";
 
   const mapWrapper = document.querySelector<HTMLElement>(".map-wrapper");
   const locale = mapWrapper?.dataset.locale === "en" ? "en" : "de";
@@ -185,7 +323,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   // --- Map --------------------------------------------------------------------
 
-  const map = L.map("map", { fadeAnimation: false }).setView([53.5511, 9.9937], 11);
+  const map = L.map("map", { fadeAnimation: false }).setView([53.5511, 9.9937], 12);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "© OpenStreetMap",
@@ -193,7 +331,6 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   const markerLayer = L.layerGroup().addTo(map);
 
-  // Accent dot markers instead of the default blue pin.
   const dotIcon = L.divIcon({
     className: "sih-map-marker",
     iconSize: [18, 18],
@@ -203,20 +340,43 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   // --- Filters ----------------------------------------------------------------
 
+  let offerFilter = "all";
   let dayFilter = "all";
   const danceFilters = new Set<string>();
+
+  const matchesOffer = (type: string): boolean => {
+    if (offerFilter === "all") return true;
+    if (offerFilter === "socials") return type === "social";
+    if (offerFilter === "events") return type === "event";
+    if (offerFilter === "tanzschulen") return type === "class";
+    return true;
+  };
 
   const matchingEvents = (location: MapLocation) =>
     location.events.filter(
       (event) =>
+        matchesOffer(event.type) &&
         (dayFilter === "all" || event.weekday === dayFilter) &&
         (danceFilters.size === 0 || event.danceTags.some((tag) => danceFilters.has(tag))),
     );
 
+  const matchingSchools = (location: MapLocation): MapSchool[] => {
+    if (offerFilter !== "all" && offerFilter !== "tanzschulen") return [];
+    return (location.schools ?? []).filter((school) => {
+      const dayOk =
+        dayFilter === "all" ||
+        school.weekdays.length === 0 ||
+        school.weekdays.includes(dayFilter as MapEvent["weekday"]);
+      const danceOk =
+        danceFilters.size === 0 ||
+        school.danceTags.length === 0 ||
+        school.danceTags.some((tag) => danceFilters.has(tag));
+      return dayOk && danceOk;
+    });
+  };
+
   // --- Popups -------------------------------------------------------------------
 
-  // Popup content comes from the CMS (titles, organizer and venue names), so it
-  // is built as DOM nodes with textContent, never as an HTML string.
   function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -230,7 +390,11 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
     { type: "event", label: "Events" },
   ];
 
-  function buildPopup(location: MapLocation, events: MapEvent[]): HTMLElement {
+  function buildPopup(
+    location: MapLocation,
+    events: MapEvent[],
+    schools: MapSchool[],
+  ): HTMLElement {
     const content = el("div", "custom-popup-content");
     content.append(el("strong", "", location.place || (isGerman ? "Ort" : "Venue")));
     if (location.addressLine) content.append(el("span", "popup-address", location.addressLine));
@@ -259,6 +423,22 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       group.append(list);
       groups.append(group);
     }
+
+    if (schools.length > 0) {
+      const group = el("div", "popup-event-group");
+      group.append(el("div", "popup-group-label", isGerman ? "Tanzschulen" : "Dance Schools"));
+      const list = el("ul");
+      for (const school of schools) {
+        const item = el("li");
+        const link = el("a", "", school.name);
+        link.href = `/${locale}/organizations#${encodeURIComponent(school.slug)}`;
+        item.append(link);
+        list.append(item);
+      }
+      group.append(list);
+      groups.append(group);
+    }
+
     content.append(groups);
     return content;
   }
@@ -267,9 +447,10 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
     markerLayer.clearLayers();
     for (const location of locations) {
       const events = matchingEvents(location);
-      if (events.length === 0) continue;
+      const schools = matchingSchools(location);
+      if (events.length === 0 && schools.length === 0) continue;
       L.marker(location.coordinates, { icon: dotIcon })
-        .bindPopup(buildPopup(location, events), {
+        .bindPopup(buildPopup(location, events, schools), {
           className: "custom-popup",
           closeButton: false,
           offset: [0, -10],
@@ -278,24 +459,109 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
     }
   }
 
-  renderMarkers();
-
   // --- Filter UI ----------------------------------------------------------------
 
   const filterPanel = document.getElementById("map-filter-panel");
+  const filterBody = document.querySelector<HTMLElement>("[data-map-filter-body]");
   const drawerToggle = document.querySelector<HTMLButtonElement>(".mobile-filter-toggle");
+  const backdrop = document.querySelector<HTMLElement>("[data-map-filter-backdrop]");
+  const collapseDesktopBtn = document.querySelector<HTMLButtonElement>(
+    "[data-map-collapse-desktop]",
+  );
+  const expandDesktopBtn = document.querySelector<HTMLButtonElement>(
+    "[data-map-expand-desktop]",
+  );
+  const mobileCountEl = document.querySelector<HTMLElement>("[data-map-filter-count]");
+  const desktopCountEl = document.querySelector<HTMLElement>("[data-map-filter-count-desktop]");
 
-  // The panel is a bottom drawer on phones and always visible otherwise.
+  const updateFilterBadges = () => {
+    const count =
+      (offerFilter !== "all" ? 1 : 0) + (dayFilter !== "all" ? 1 : 0) + danceFilters.size;
+    drawerToggle?.classList.toggle("has-active-filters", count > 0);
+    expandDesktopBtn?.classList.toggle("has-active-filters", count > 0);
+    if (mobileCountEl) {
+      mobileCountEl.textContent = count > 0 ? String(count) : "";
+      mobileCountEl.hidden = count === 0;
+    }
+    if (desktopCountEl) {
+      desktopCountEl.textContent = count > 0 ? String(count) : "";
+      desktopCountEl.hidden = count === 0;
+    }
+  };
+
   const setDrawerOpen = (open: boolean) => {
     filterPanel?.classList.toggle("open", open);
+    backdrop?.classList.toggle("is-open", open);
     drawerToggle?.setAttribute("aria-expanded", String(open));
   };
+
+  const setDesktopCollapsed = (collapsed: boolean) => {
+    filterPanel?.classList.toggle("is-collapsed", collapsed);
+    if (filterBody) filterBody.hidden = collapsed;
+    collapseDesktopBtn?.setAttribute("aria-expanded", String(!collapsed));
+  };
+
   drawerToggle?.addEventListener("click", () =>
     setDrawerOpen(!filterPanel?.classList.contains("open")),
   );
+  backdrop?.addEventListener("click", () => setDrawerOpen(false));
   document
     .querySelector(".close-filter-btn")
     ?.addEventListener("click", () => setDrawerOpen(false));
+  collapseDesktopBtn?.addEventListener("click", () =>
+    setDesktopCollapsed(!filterPanel?.classList.contains("is-collapsed")),
+  );
+  expandDesktopBtn?.addEventListener("click", () => setDesktopCollapsed(false));
+
+  const offerButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-offer]")];
+  const selectOffer = (key: string) => {
+    offerFilter = key;
+    for (const btn of offerButtons) {
+      const active = btn.dataset.offer === key;
+      btn.classList.toggle("selected", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+    updateFilterBadges();
+    renderMarkers();
+  };
+
+  for (const button of offerButtons) {
+    button.addEventListener("click", () => selectOffer(button.dataset.offer ?? "all"));
+  }
+
+  const danceAllBtn = document.querySelector<HTMLButtonElement>("[data-dance-all]");
+  const danceButtons = [
+    ...document.querySelectorAll<HTMLButtonElement>(".filter-tag[data-filter]"),
+  ];
+
+  const syncDanceButtons = () => {
+    const isAll = danceFilters.size === 0;
+    danceAllBtn?.classList.toggle("selected", isAll);
+    danceAllBtn?.setAttribute("aria-pressed", String(isAll));
+    for (const button of danceButtons) {
+      const selected = danceFilters.has(button.dataset.filter ?? "");
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+  };
+
+  danceAllBtn?.addEventListener("click", () => {
+    danceFilters.clear();
+    syncDanceButtons();
+    updateFilterBadges();
+    renderMarkers();
+  });
+
+  for (const button of danceButtons) {
+    button.addEventListener("click", () => {
+      const key = button.dataset.filter ?? "";
+      if (danceFilters.has(key)) danceFilters.delete(key);
+      else danceFilters.add(key);
+      syncDanceButtons();
+      updateFilterBadges();
+      renderMarkers();
+    });
+  }
 
   const dayButtons = [...document.querySelectorAll<HTMLButtonElement>(".filter-btn[data-day]")];
   for (const button of dayButtons) {
@@ -304,21 +570,21 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       for (const other of dayButtons) {
         const active = other === button;
         other.classList.toggle("active", active);
+        other.classList.toggle("selected", active);
         other.setAttribute("aria-pressed", String(active));
       }
+      updateFilterBadges();
       renderMarkers();
     });
   }
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>(".filter-tag[data-filter]")) {
-    button.addEventListener("click", () => {
-      const key = button.dataset.filter ?? "";
-      const selected = !danceFilters.delete(key);
-      if (selected) danceFilters.add(key);
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
-      renderMarkers();
-    });
+  // Deep-link support (e.g. from Tanzschulen "→ KARTE" → ?angebot=tanzschulen)
+  const initialOffer = new URLSearchParams(window.location.search).get("angebot")?.toLowerCase();
+  if (initialOffer && offerButtons.some((btn) => btn.dataset.offer === initialOffer)) {
+    selectOffer(initialOffer);
+  } else {
+    updateFilterBadges();
+    renderMarkers();
   }
 </script>
 
@@ -333,45 +599,125 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   #map {
     width: 100%;
-    height: 100%; 
+    height: 100%;
     z-index: 1;
+    background-color: var(--bg-main);
   }
 
-  /* --- Filter Panel Base --- */
+  /* --- Filter Panel (Desktop: top-right, white, sharp corners, borderless) --- */
   .filter-panel {
     position: absolute;
-    top: 20px;
+    top: 28px;
     right: 20px;
     z-index: 1000;
+    width: min(350px, calc(100% - 40px));
+    max-height: calc(100% - 56px);
+    overflow-y: auto;
     background: var(--surface);
     color: var(--text-main);
-    padding: 1.5rem;
-    border-radius: 0.75rem;
-    box-shadow: 0 4px 16px rgba(40, 70, 110, 0.12);
-    max-width: 20rem;
-    
-    /* Adds scroll if filters stack too tall */
-    max-height: calc(100vh - 100px);
-    overflow-y: auto;
+    padding: 16px 22px 22px;
+    border: none;
+    border-radius: 0;
+    box-shadow: 0 10px 28px rgba(40, 70, 110, 0.16);
+  }
+
+  .filter-panel.is-collapsed {
+    width: auto;
+    padding: 11px 14px;
+  }
+
+  .map-filter-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .filter-panel.is-collapsed .map-filter-controls {
+    justify-content: space-between;
+    margin-bottom: 0;
+  }
+
+  .map-filter-collapsed-trigger {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-main);
+    cursor: pointer;
+    transition: color 0.18s ease;
+  }
+
+  .filter-panel.is-collapsed .map-filter-collapsed-trigger {
+    display: inline-flex;
+  }
+
+  .map-filter-collapsed-trigger.has-active-filters {
+    color: var(--accent);
+  }
+
+  .map-filter-collapsed-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background-color: var(--accent);
+    color: var(--accent-contrast);
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .map-filter-collapsed-count[hidden] {
+    display: none;
+  }
+
+  .map-filter-collapse-desktop {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    transition:
+      opacity 0.18s ease,
+      color 0.18s ease;
+  }
+
+  .filter-panel.is-collapsed .map-filter-collapse-desktop {
+    color: var(--text-main);
+  }
+
+  .filter-panel.is-collapsed .map-collapse-icon {
+    transform: rotate(0deg);
+  }
+
+  @media (hover: hover) {
+    .map-filter-collapse-desktop:hover {
+      opacity: 0.55;
+    }
+
+    .filter-panel.is-collapsed .map-filter-collapse-desktop:hover {
+      opacity: 1;
+      color: var(--text-muted);
+    }
+  }
+
+  .map-filter-body[hidden] {
+    display: none;
   }
 
   .filter-section {
-    margin-bottom: 1.5rem;
-  }
-
-  .map-notice {
-    position: absolute;
-    top: 1.25rem;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
-    margin: 0;
-    padding: 0.5rem 1rem;
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--text-main);
-    box-shadow: 0 4px 16px rgba(40, 70, 110, 0.12);
-    font-size: var(--fs-body);
+    margin-bottom: 18px;
   }
 
   .filter-section:last-child {
@@ -379,194 +725,248 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   }
 
   .filter-heading {
-    margin-top: 0;
-    margin-bottom: 0.75rem;
-    font-family: var(--font-display);
-    font-size: var(--fs-h3);
-    font-weight: 700;
-    line-height: 1.1;
+    margin: 0 0 8px;
+    font-family: var(--font-body);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 20px;
     color: var(--text-main);
   }
 
-  .dance-filter-options {
+  .filter-pill-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 8px 9px;
   }
 
-/* --- Day Filter Row --- */
-  .day-filter-row {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap; /* Allows buttons to drop to the next line safely */
-    gap: 8px;
-  }
-
-  .filter-btn {
-    flex: 1 1 calc(25% - 8px); /* Forces them to neatly fill rows of 4 */
-    min-width: 45px;
-    height: 45px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: transparent;
-    color: var(--text-main);
-    border: 1px solid var(--rule-color);
-    font-family: var(--font-body);
-    font-size: var(--fs-body);
-    font-weight: 700;
-    border-radius: 0.5rem;
-    cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease, transform 0.1s ease;
-    padding: 0;
-  }
-
-  @media (hover: hover) {
-    .filter-btn:hover {
-      background-color: var(--accent-soft);
-      color: var(--accent);
-    }
-  }
-
-  .filter-btn.active {
+  /* Map filter pills match sub-nav pills (navy default, muted hover, violet active) */
+  .map-pill {
     background-color: var(--text-main);
-    color: var(--bg-main);
-    border-color: var(--text-main);
+    color: var(--accent-contrast);
   }
 
-  .filter-btn:active {
-    transform: scale(0.95); /* Adds a nice pressed effect */
-  }
-
-  /* Dance tags inside the filter panel use the outlined pill variant */
-  .filter-panel .listing-tag {
-    background-color: transparent;
-    color: var(--text-main);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  .filter-panel .listing-tag.selected {
+  .map-pill.selected,
+  .map-pill.active {
     background-color: var(--accent);
     color: var(--accent-contrast);
   }
 
   @media (hover: hover) {
-    .filter-panel .listing-tag:hover {
-      background-color: var(--accent);
+    .map-pill:not(.selected):not(.active):hover {
+      background-color: var(--text-muted);
       color: var(--accent-contrast);
     }
   }
 
+  .map-notice {
+    position: absolute;
+    top: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    margin: 0;
+    padding: 0.5rem 1rem;
+    border-radius: 0;
+    background: var(--surface);
+    color: var(--text-main);
+    box-shadow: 0 4px 16px rgba(40, 70, 110, 0.12);
+    font-size: var(--fs-body);
+  }
+
   .mobile-filter-toggle,
-  .filter-header-mobile {
+  .map-filter-backdrop,
+  .close-filter-btn {
     display: none;
   }
 
-  .close-filter-btn {
-    background: none;
-    border: none;
-    font-size: 1.5rem;
-    cursor: pointer;
-    color: var(--text-main);
-  }
-
-  /* Mobile adjustments */
-  @media (max-width: 768px) {
-  .mobile-filter-toggle {
-      display: flex !important; /* Changed to flex */
-      align-items: center;      /* Vertically centers the icon and text */
-      gap: 8px;                 /* Adds spacing between icon and text */
-      position: absolute;
-      bottom: 1rem;
+  /* --- Mobile (<= 1023px) --- */
+  @media (max-width: 1023px) {
+    .mobile-filter-toggle {
+      position: fixed;
+      bottom: max(22px, calc(16px + env(safe-area-inset-bottom)));
       left: 50%;
       transform: translateX(-50%);
       z-index: 999;
-      background-color: var(--text-main);
-      color: var(--bg-main);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 13px 26px;
       border: none;
-      padding: 0.75rem 1.5rem;
       border-radius: 999px;
+      background-color: var(--text-main);
+      color: #ffffff;
       font-family: var(--font-body);
-      font-weight: 700;
-      box-shadow: 0 4px 12px rgba(40, 70, 110, 0.25);
-      transition: 
-        transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), 
-        background-color 0.2s ease, 
-        box-shadow 0.25s ease !important;
+      font-weight: 600;
+      font-size: 17px;
+      line-height: 1;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(40, 70, 110, 0.28);
+      transition:
+        background-color 0.18s ease,
+        transform 0.18s ease;
     }
 
-    @media (hover: hover) {
-      .mobile-filter-toggle:hover {
-        /* IMPORTANT: We keep translateX(-50%) so it stays perfectly centered */
-        transform: translateX(-50%) scale(1.05);
-        background-color: var(--accent);
-        box-shadow: 0 6px 16px rgba(138, 74, 228, 0.35);
-      }
+    .mobile-filter-toggle.has-active-filters {
+      background-color: var(--accent);
     }
 
     .mobile-filter-toggle:active {
-      transform: translateX(-50%) scale(0.95); 
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      transform: translateX(-50%) scale(0.97);
     }
 
-    .filter-header-mobile {
-      display: flex;
-      justify-content: space-between;
+    .mobile-filter-count {
+      display: inline-flex;
       align-items: center;
-      margin-bottom: 1rem;
-      font-size: var(--font-emph);
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background-color: #ffffff;
+      color: var(--accent);
+      font-family: var(--font-body);
+      font-weight: 700;
+      font-size: 13px;
+      line-height: 1;
     }
 
-    .filter-panel {
+    .mobile-filter-count[hidden] {
+      display: none;
+    }
+
+    /* Transparent backdrop: closes drawer without dimming or tinting the map */
+    .map-filter-backdrop {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 1050;
+      background-color: transparent;
+      pointer-events: none;
+    }
+
+    .map-filter-backdrop.is-open {
+      pointer-events: auto;
+    }
+
+    .filter-panel,
+    .filter-panel.is-collapsed {
       position: fixed;
       top: auto;
-      bottom: 0;
       right: 0;
-      left: 0;
-      max-width: 100%;
-      border-radius: 16px 16px 0 0;
-      transform: translateY(100%);
-      transition: transform 0.3s ease-in-out;
-      max-height: 85vh;
+      bottom: 0;
+      left: auto;
+      z-index: 1100;
+      width: min(calc(100% - 25px), 515px);
+      max-height: calc(100dvh - 104px);
       overflow-y: auto;
-      padding: 1.5rem 1.5rem 7rem 1.5rem;
+      background-color: var(--surface);
+      border: none;
+      border-radius: 0;
+      padding: 18px 24px max(32px, calc(24px + env(safe-area-inset-bottom))) 27px;
+      box-shadow: 0 -6px 24px rgba(40, 70, 110, 0.16);
+      opacity: 0;
+      transform: translateY(100%);
+      pointer-events: none;
+      visibility: hidden;
+      transition:
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 200ms ease,
+        visibility 0s linear 240ms;
     }
 
-    .filter-panel.open {
+    .filter-panel.open,
+    .filter-panel.is-collapsed.open {
+      opacity: 1;
       transform: translateY(0);
+      pointer-events: auto;
+      visibility: visible;
+      transition:
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 200ms ease,
+        visibility 0s linear 0s;
+    }
+
+    .map-filter-controls,
+    .filter-panel.is-collapsed .map-filter-controls {
+      justify-content: flex-end;
+      margin-bottom: 16px;
+    }
+
+    .map-filter-collapsed-trigger,
+    .map-filter-collapse-desktop {
+      display: none !important;
+    }
+
+    .filter-panel.is-collapsed .map-filter-body {
+      display: block !important;
+    }
+
+    .close-filter-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: none;
+      background: none;
+      color: var(--accent);
+      cursor: pointer;
     }
   }
 
-  /* Tint the OpenStreetMap tiles into the beige/violet palette: desaturate,
-     then warm them across to the accent hue and let the beige page colour
-     show through so they read as lavender-grey rather than purple. */
-  #map {
-    background-color: var(--bg-main);
-  }
-
+  /* Tint the OpenStreetMap tiles into the cream/blue-lavender palette */
   #map :global(.leaflet-tile-pane) {
     filter: grayscale(1) sepia(0.38) hue-rotate(208deg) saturate(1.6)
       brightness(1.02) contrast(1.06);
-    /* Multiply keeps the pale land beige while the tinted roads and labels
-       stay readable without the harsh near-black of a contrast boost. */
     mix-blend-mode: multiply;
   }
 
+  /* Sharp-cornered white borderless zoom controls with soft shadow */
+  #map :global(.leaflet-bar) {
+    border: none;
+    border-radius: 0;
+    box-shadow: 0 10px 28px rgba(40, 70, 110, 0.16);
+    background-color: #ffffff;
+  }
+
   #map :global(.leaflet-control-zoom a) {
-    background-color: var(--bg-main);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    background-color: #ffffff;
     color: var(--text-main);
-    border-color: var(--rule-color);
+    border: none;
+    border-bottom: 1px solid rgba(40, 70, 110, 0.16);
+    border-radius: 0;
+    font-family: var(--font-body);
+    font-weight: 500;
+    font-size: 27px;
+    line-height: 1;
+  }
+
+  #map :global(.leaflet-control-zoom a:last-child) {
+    border-bottom: none;
   }
 
   @media (hover: hover) {
     #map :global(.leaflet-control-zoom a:hover) {
-      background-color: var(--accent-soft);
-      color: var(--accent);
+      background-color: rgba(40, 70, 110, 0.06);
+      color: var(--text-muted);
+    }
+  }
+
+  @media (max-width: 1023px) {
+    #map :global(.leaflet-control-zoom a) {
+      width: 34px;
+      height: 34px;
+      font-size: 21px;
     }
   }
 
   #map :global(.leaflet-control-attribution) {
-    background-color: color-mix(in srgb, var(--bg-main) 85%, transparent);
+    background-color: color-mix(in srgb, var(--bg-main) 88%, transparent);
     color: var(--text-main);
   }
 
@@ -581,6 +981,11 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   body.wide-page,
   body.wide-page .page-container {
     overflow: hidden;
+  }
+
+  body.wide-page {
+    height: 100dvh;
+    min-height: 0;
   }
 
   body.wide-page .page-container {
@@ -630,11 +1035,11 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
     }
   }
 
-  /* Container override */
+  /* Sharp-cornered white popup matching the filter panel */
   .custom-popup .leaflet-popup-content-wrapper {
     background: var(--surface);
-    border-radius: 0.75rem;
-    box-shadow: 0 4px 16px rgba(40, 70, 110, 0.15);
+    border-radius: 0;
+    box-shadow: 0 10px 28px rgba(40, 70, 110, 0.16);
     padding: 2px;
     width: 240px;
   }
@@ -645,7 +1050,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   .custom-popup .leaflet-popup-content {
     margin: 12px;
-    width: auto !important; 
+    width: auto !important;
     font-family: var(--font-body);
     color: var(--text-main);
     line-height: 1.3;
@@ -654,13 +1059,13 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   .custom-popup-content strong {
     font-family: var(--font-display);
     font-size: var(--fs-h3);
-    font-weight: 700;
+    font-weight: 800;
     line-height: 1.1;
     display: block;
   }
 
   .custom-popup-content span {
-    font-size: var(--fs-body);
+    font-size: var(--fs-small);
     color: var(--text-main);
   }
 
@@ -672,7 +1077,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   .popup-event-groups {
     margin-top: 0.5rem;
     padding-top: 0.5rem;
-    border-top: 1px solid var(--rule-color);
+    border-top: 1px dashed var(--rule-color);
     display: flex;
     flex-direction: column;
     gap: 0.6rem;

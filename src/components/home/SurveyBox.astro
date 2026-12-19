@@ -38,8 +38,9 @@ const body = sentenceEnd === -1 ? "" : copy.slice(sentenceEnd + 1).trim();
         type="button"
         aria-controls="survey-panel"
         aria-expanded="true"
-        aria-label={t("Umfrage ausblenden", "Hide survey")}
-      />
+        aria-label={t("Umfrage ausblenden", "Hide survey")}>
+        <span class="sih-circle-icon sih-circle-icon--minus" aria-hidden="true"></span>
+      </button>
       <button
         class="survey-expand"
         type="button"
@@ -47,7 +48,7 @@ const body = sentenceEnd === -1 ? "" : copy.slice(sentenceEnd + 1).trim();
         aria-expanded="false"
         aria-label={t("Umfrage anzeigen", "Show survey")}>
         <span class="survey-expand-label">{t("Umfrage", "Survey")}</span>
-        <span class="survey-expand-icon" aria-hidden="true">+</span>
+        <span class="sih-circle-icon survey-expand-icon" aria-hidden="true"></span>
       </button>
       <div class="survey-panel" id="survey-panel">
         <div class="survey-copy">
@@ -103,44 +104,41 @@ const body = sentenceEnd === -1 ? "" : copy.slice(sentenceEnd + 1).trim();
     align-items: stretch;
     gap: 0;
     text-align: center;
-    margin-top: 0.5rem;
+    margin-top: 0;
     position: relative;
+    padding: 3.5rem 1.25rem 1.75rem;
+    background-color: var(--accent);
+    color: var(--accent-contrast);
+    border-radius: 0;
   }
 
-  /* Collapse control is only shown on the accent card (tablet/mobile) */
   .survey-collapse {
-    display: none;
+    display: flex;
     position: absolute;
-    top: 0.5rem;
-    right: 1rem;
+    top: 0.875rem;
+    right: 1.125rem;
     z-index: 1;
-    width: 2.125rem;
-    height: 2.125rem;
     align-items: center;
     justify-content: center;
     padding: 0;
     background: none;
     border: 0;
-    border-radius: 0;
     color: var(--accent-contrast);
     cursor: pointer;
+    transition: opacity 0.15s ease;
   }
 
-  /* Collapse control (minus) */
-  .survey-collapse::before {
-    content: "";
-    position: absolute;
-    width: 0.875rem;
-    height: 2px;
-    background-color: currentColor;
-    border-radius: 1px;
+  @media (hover: hover) {
+    .survey-collapse:hover {
+      opacity: 0.8;
+    }
   }
 
   /* Collapsed in a previous visit. It keeps the open card's surface and only
      shrinks down to a compact band. */
   .survey-box.is-collapsed {
     display: block;
-    padding: 0.25rem 0;
+    padding: 0;
     text-align: left;
   }
 
@@ -154,14 +152,15 @@ const body = sentenceEnd === -1 ? "" : copy.slice(sentenceEnd + 1).trim();
     width: 100%;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    padding: 0.75rem 0;
+    gap: 0.75rem;
+    padding: 0.875rem 1.125rem;
     background: none;
     border: 0;
-    color: var(--text-main);
-    font-family: var(--font-body);
-    font-size: var(--fs-body);
-    font-weight: 700;
+    color: var(--accent-contrast);
+    font-family: var(--font-display);
+    font-size: var(--fs-row); /* 26 desktop / 23 mobile, matching event titles */
+    font-weight: 800;
+    line-height: 1.09;
     text-align: left;
     cursor: pointer;
   }
@@ -171,185 +170,100 @@ const body = sentenceEnd === -1 ? "" : copy.slice(sentenceEnd + 1).trim();
   }
 
   .survey-expand-label {
-    padding-bottom: 0.25rem;
-    border-bottom: var(--rule-width) solid var(--rule-color);
-  }
-
-  .survey-expand-icon {
-    font-size: 1.5rem;
-    font-weight: 400;
-    line-height: 1;
+    border-bottom: none;
   }
 
   @media (hover: hover) {
     .survey-expand:hover .survey-expand-label {
-      color: var(--accent);
-      border-color: var(--accent);
+      opacity: 0.85;
     }
   }
 
   .survey-copy {
     text-align: center;
-    color: var(--text-main);
+    color: var(--accent-contrast);
   }
 
   .survey-copy p {
     margin: 0;
+    color: var(--accent-contrast);
   }
 
   .survey-headline {
     font-family: var(--font-display);
-    font-size: var(--fs-h1); /* 34 */
-    font-weight: 700;
-    line-height: 1.058; /* 36/34 */
+    font-size: var(--fs-h2); /* 26 desktop / 23 mobile */
+    font-weight: 800;
+    line-height: 1.15;
     letter-spacing: 0;
-    color: var(--text-main);
+    color: var(--accent-contrast);
   }
 
   .survey-body {
-    margin-top: 0.25rem;
+    margin-top: 0.375rem;
     font-family: var(--font-body);
-    font-size: var(--fs-h3); /* 24 */
+    font-size: var(--fs-h3); /* 20 desktop / 18 mobile */
     font-weight: 400;
-    line-height: 1.21; /* 29/24 */
-    color: var(--text-main);
+    line-height: 1.25;
+    color: var(--accent-contrast);
   }
 
   .survey-cta {
-    margin-top: 1.4375rem; /* 23px between body and CTA */
+    margin-top: 1.375rem;
   }
 
   .survey-cta a {
     display: inline-block;
     font-family: var(--font-display);
-    font-size: var(--fs-h1); /* 34 */
-    font-weight: 700;
-    line-height: 1.2;
+    font-size: var(--fs-h2); /* 26 desktop / 23 mobile */
+    font-weight: 800;
+    line-height: 1.18;
     text-align: center;
     text-decoration: none;
+    color: var(--accent-contrast);
   }
 
   .survey-cta-kicker {
     display: block;
-    color: var(--text-main);
+    color: var(--accent-contrast);
   }
 
   .survey-cta-title {
     display: block;
-    font-size: 3.75rem; /* 60 */
-    line-height: 1.2; /* 72/60 */
-    letter-spacing: 0.04em; /* 2.4px at 60 */
+    font-size: clamp(2.25rem, 3.8vw, 3.4375rem); /* scales cleanly in narrow sidebars, 55px at 1440px */
+    line-height: 1.05;
+    letter-spacing: 0.038em;
     text-transform: uppercase;
-    color: var(--accent);
+    color: var(--accent-contrast);
+    transition: opacity 0.15s ease;
   }
 
   .survey-cta a:hover .survey-cta-title {
-    color: var(--text-main);
+    color: var(--accent-contrast);
+    opacity: 0.85;
   }
 
   @media (max-width: 1023px) {
-    /* Survey teaser becomes the accent card from the mobile frames */
     .survey-box {
-      padding: 3rem 1.5rem 2rem;
-      background-color: var(--accent);
-      color: var(--accent-contrast);
-      border-radius: 0.5rem;
-      margin-top: 0;
+      padding: 3rem 1.25rem 1.75rem;
       margin-bottom: 1rem;
     }
 
-    .survey-collapse {
-      display: flex;
-    }
-
-    .survey-copy,
-    .survey-copy p,
-    .survey-cta-kicker,
-    .survey-cta-title,
-    .survey-cta a {
-      color: var(--accent-contrast);
-    }
-
-    .survey-cta a:hover .survey-cta-title {
-      color: var(--accent-contrast);
-      opacity: 0.8;
-    }
-
     .survey-headline {
-      font-size: 1.625rem; /* 26 */
-      line-height: 1.077; /* 28/26 */
+      line-height: 1.17;
     }
 
     .survey-body {
-      font-size: 1.25rem; /* 20 */
-      line-height: 1.21; /* 24.2/20 */
+      line-height: 1.28;
     }
 
     .survey-cta a {
-      font-size: 1.5rem; /* 24 */
-      line-height: 1.2;
+      line-height: 1.15;
     }
 
     .survey-cta-title {
-      font-size: 3rem; /* 48 */
-      line-height: 1.2; /* 57.6/48 */
+      font-size: 2.875rem; /* 46 */
+      line-height: 1.05;
       letter-spacing: 0.04em;
-    }
-
-    /* The collapsed band keeps the accent card styling on tablet/phone. */
-    .survey-box.is-collapsed {
-      padding: 0.5rem 1.5rem;
-    }
-
-    .survey-expand {
-      color: var(--accent-contrast);
-    }
-
-    .survey-expand-label {
-      border-bottom-color: var(--accent-contrast);
-    }
-  }
-
-  @media (max-width: 1023px) and (hover: hover) {
-    .survey-expand:hover .survey-expand-label {
-      color: var(--accent-contrast);
-      border-color: var(--accent-contrast);
-      opacity: 0.8;
-    }
-  }
-
-  @media (max-width: 767px) {
-    /* Slightly shorter card on phones */
-    .survey-box {
-      padding: 2rem 1.5rem 1.5rem;
-    }
-
-    .survey-headline {
-      font-size: 1.375rem; /* 22 */
-      line-height: 1.09;
-    }
-
-    .survey-body {
-      font-size: 1.0625rem; /* 17 */
-      line-height: 1.25;
-    }
-
-    .survey-cta a {
-      font-size: 1.25rem; /* 20 */
-    }
-
-    .survey-cta-title {
-      font-size: 2.25rem; /* 36 */
-    }
-  }
-
-  @media (min-width: 1024px) {
-    /* The poll block is closed with a straight rule inside the framed column */
-    .survey-box {
-      padding-bottom: 1.75rem;
-      padding-top: 1.75rem;
-      border-top: var(--rule-width) solid var(--rule-color);
-      border-bottom: var(--rule-width) solid var(--rule-color);
     }
   }
 </style>

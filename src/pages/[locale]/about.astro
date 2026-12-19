@@ -23,18 +23,37 @@ const cnt = await payload.findGlobal({
 
 <style>
   .section-title {
-    font-family: var(--font-body);
+    font-family: var(--font-display);
     font-size: var(--fs-h1);
-    font-weight: 700;
-    line-height: 1.2;
+    font-weight: 800;
+    line-height: 1.25;
     letter-spacing: -0.01em;
     margin: 0 0 3.5rem 0;
   }
 
+  :global(.page-content h2) {
+    border-top: var(--rule-width) solid var(--rule-color);
+    padding-top: 0.6875rem;
+    margin: 4.0625rem 0 1.875rem; /* 65px before 3px rule, 30px below heading */
+  }
+
+  :global(.page-content h2:first-child) {
+    margin-top: 0;
+  }
+
+  :global(.page-content h3) {
+    font-size: var(--fs-h2);
+    margin: 1.75rem 0 0.5rem;
+  }
+
   @media (max-width: 1023px) {
     .section-title {
-      font-size: var(--fs-h2);
-      margin-bottom: 2rem;
+      font-size: var(--fs-h1);
+      margin-bottom: 1.5rem;
+    }
+
+    :global(.page-content h2) {
+      margin: 3.4375rem 0 1.9375rem; /* 55px / 31px mobile */
     }
   }
 
