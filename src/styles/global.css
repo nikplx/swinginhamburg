@@ -568,7 +568,6 @@ svg {
   line-height: 1.15;
   text-decoration: none;
   white-space: nowrap;
-  cursor: pointer;
   width: fit-content;
   transition:
     background-color 0.15s ease,
@@ -626,8 +625,13 @@ svg {
   color: var(--accent-contrast);
 }
 
+/* Plain tags are labels; only links and buttons react to the pointer. */
+:where(a, button).listing-tag {
+  cursor: pointer;
+}
+
 @media (hover: hover) {
-  .listing-tag:hover {
+  :where(a, button).listing-tag:hover {
     background-color: var(--text-main);
     color: var(--accent-contrast);
   }

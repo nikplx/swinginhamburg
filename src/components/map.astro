@@ -287,15 +287,18 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       {
         offers.map((offer, index) => (
           <div class="filter-section" data-offer-filters={offer.key} hidden={index !== 0}>
-            <p class="filter-heading">{offer.heading}</p>
-            <div class="filter-pill-row">
+            <div class="filter-section__head">
+              <p class="filter-heading">{offer.heading}</p>
               <button
-                class="listing-tag map-pill selected"
+                class="filter-clear"
                 type="button"
-                aria-pressed="true"
-                data-filter-all>
-                {t("Alle", "All")}
+                aria-label={`${offer.heading}: ${t("Filter entfernen", "Remove filters")}`}
+                data-filter-clear
+                hidden>
+                <span class="sih-circle-icon sih-circle-icon--close" aria-hidden="true"></span>
               </button>
+            </div>
+            <div class="filter-pill-row">
               {offer.filters.map((option) => (
                 <button
                   class="listing-tag map-pill filter-tag"
@@ -313,15 +316,18 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       }
 
       <div class="filter-section">
-        <p class="filter-heading">{locale === "de" ? "Nach Tag" : "By Day"}</p>
-        <div class="filter-pill-row">
+        <div class="filter-section__head">
+          <p class="filter-heading">{t("Nach Tag", "By Day")}</p>
           <button
-            class="listing-tag map-pill filter-btn active selected"
+            class="filter-clear"
             type="button"
-            aria-pressed="true"
-            data-day="all">
-            {locale === "de" ? "Alle" : "All"}
+            aria-label={t("Nach Tag: Filter entfernen", "By Day: Remove filter")}
+            data-day-clear
+            hidden>
+            <span class="sih-circle-icon sih-circle-icon--close" aria-hidden="true"></span>
           </button>
+        </div>
+        <div class="filter-pill-row">
           {
             dayButtons.map((day) => (
               <button
@@ -561,40 +567,58 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   for (const section of filterSections) {
     const selected = filtersByOffer[section.dataset.offerFilters ?? ""];
-    const buttons = [...section.querySelectorAll<HTMLButtonElement>("button")];
+    const buttons = [...section.querySelectorAll<HTMLButtonElement>("[data-filter]")];
+    const clearButton = section.querySelector<HTMLButtonElement>("[data-filter-clear]");
+
+    const update = () => {
+      for (const button of buttons) {
+        const active = selected.has(button.dataset.filter ?? "");
+        button.classList.toggle("selected", active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+      if (clearButton) clearButton.hidden = selected.size === 0;
+      updateFilterBadges();
+      renderMarkers();
+    };
 
     for (const button of buttons) {
       button.addEventListener("click", () => {
-        const key = button.dataset.filter;
-        if (!key) selected.clear();
-        else if (!selected.delete(key)) selected.add(key);
-
-        for (const other of buttons) {
-          const otherKey = other.dataset.filter;
-          const active = otherKey ? selected.has(otherKey) : selected.size === 0;
-          other.classList.toggle("selected", active);
-          other.setAttribute("aria-pressed", String(active));
-        }
-        updateFilterBadges();
-        renderMarkers();
+        const key = button.dataset.filter ?? "";
+        if (!selected.delete(key)) selected.add(key);
+        update();
       });
     }
+    clearButton?.addEventListener("click", () => {
+      selected.clear();
+      update();
+      buttons[0]?.focus(); // the clear button is hidden now
+    });
   }
 
   const dayButtons = [...document.querySelectorAll<HTMLButtonElement>(".filter-btn[data-day]")];
+  const dayClearButton = document.querySelector<HTMLButtonElement>("[data-day-clear]");
+  const selectDay = (day: string) => {
+    dayFilter = day;
+    for (const button of dayButtons) {
+      const active = button.dataset.day === day;
+      button.classList.toggle("selected", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    if (dayClearButton) dayClearButton.hidden = day === "all";
+    updateFilterBadges();
+    renderMarkers();
+  };
   for (const button of dayButtons) {
+    // Clicking the selected day again removes it.
     button.addEventListener("click", () => {
-      dayFilter = button.dataset.day ?? "all";
-      for (const other of dayButtons) {
-        const active = other === button;
-        other.classList.toggle("active", active);
-        other.classList.toggle("selected", active);
-        other.setAttribute("aria-pressed", String(active));
-      }
-      updateFilterBadges();
-      renderMarkers();
+      const day = button.dataset.day ?? "all";
+      selectDay(day === dayFilter ? "all" : day);
     });
   }
+  dayClearButton?.addEventListener("click", () => {
+    selectDay("all");
+    dayButtons[0]?.focus(); // the clear button is hidden now
+  });
 
   // Deep-link support (e.g. from Tanzschulen "→ KARTE" → ?angebot=tanzschulen)
   const initialOffer = new URLSearchParams(window.location.search).get("angebot")?.toLowerCase();
@@ -735,6 +759,38 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   .filter-section:last-child {
     margin-bottom: 0;
+  }
+
+  .filter-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .filter-section__head .filter-heading {
+    margin: 0;
+  }
+
+  .filter-clear {
+    --circle-icon-size: 20px;
+    display: inline-flex;
+    padding: 8px;
+    margin: -8px;
+    border: none;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+  }
+
+  .filter-clear[hidden] {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .filter-clear:hover {
+      color: var(--text-main);
+    }
   }
 
   .filter-heading {

@@ -3,7 +3,7 @@
  * type in the CMS. Keys are `<group>:<value>` or just `<group>` for yes/no
  * filters. Used by the server render and by client scripts; keep it pure.
  */
-import type { MusicStyle, PublicEventSummary } from '../../cms/src/lib/occurrences/types';
+import type { EventCategory, MusicStyle, PublicEventSummary } from '../../cms/src/lib/occurrences/types';
 import type { Locale } from '../i18n';
 import type { Tab } from './tabs';
 
@@ -16,32 +16,43 @@ export interface FilterOption {
 export const TEMPOS: readonly MusicStyle[] = ['slow', 'mid', 'fast'];
 export const TEMPO_LABELS: Record<MusicStyle, Record<Locale, string>> = {
   slow: { de: 'Langsam', en: 'Slow' },
-  mid: { de: 'Mittel', en: 'Mid' },
+  mid: { de: 'Mittel', en: 'Medium' },
   fast: { de: 'Schnell', en: 'Fast' },
 };
 
-export const FLAG_LABELS = {
-  live: { de: 'Live-Musik', en: 'Live music' },
+/** In filter order. */
+export const CATEGORIES: readonly EventCategory[] = ['festival', 'workshop', 'other'];
+const CATEGORY_LABELS: Record<EventCategory, Record<Locale, string>> = {
   festival: { de: 'Festival', en: 'Festival' },
+  workshop: { de: 'Workshop', en: 'Workshop' },
+  other: { de: 'Sonstiges', en: 'Other' },
+};
+
+const FLAG_LABELS = {
+  live: { de: 'Live-Musik', en: 'Live music' },
   beginner: { de: 'Anfänger:innen', en: 'Beginners' },
 } as const;
-export type Flag = keyof typeof FLAG_LABELS;
+type Flag = keyof typeof FLAG_LABELS;
 
-/** The yes/no metadata that is set on an event. */
-export const eventFlags = (event: PublicEventSummary): Flag[] => [
-  ...(event.liveMusic ? (['live'] as const) : []),
-  ...(event.festival ? (['festival'] as const) : []),
-  ...(event.beginner ? (['beginner'] as const) : []),
+/** Tags of a social or event. "Other" says nothing, so it is only a filter. */
+export const eventTags = (event: PublicEventSummary, locale: Locale): string[] => [
+  ...(event.liveMusic ? [FLAG_LABELS.live[locale]] : []),
+  ...(event.category && event.category !== 'other'
+    ? [CATEGORY_LABELS[event.category][locale]]
+    : []),
 ];
 
 export const danceFilterKey = (slug: string) => `dance:${slug}`;
 const tempoFilterKey = (tempo: MusicStyle) => `tempo:${tempo}`;
+const categoryFilterKey = (category: EventCategory) => `category:${category}`;
 
 /** Every filter key an event answers to. */
 export const eventFilterKeys = (event: PublicEventSummary, danceKeys: string[]): string[] => [
   ...danceKeys.map(danceFilterKey),
   ...(event.musicStyle ? [tempoFilterKey(event.musicStyle)] : []),
-  ...eventFlags(event),
+  ...(event.category ? [categoryFilterKey(event.category)] : []),
+  ...(event.liveMusic ? ['live'] : []),
+  ...(event.beginner ? ['beginner'] : []),
 ];
 
 /** Options of one tab; `dances` are the styles that occur in it. */
@@ -52,17 +63,22 @@ export function tabFilters(
 ): FilterOption[] {
   const flag = (key: Flag): FilterOption => ({ key, label: FLAG_LABELS[key][locale] });
   if (tab === 'socials') {
-    // Mid is the default; people look for the outliers (Blues, Balboa/Shag).
     return [
-      ...TEMPOS.filter((tempo) => tempo !== 'mid').map((tempo) => ({
+      ...TEMPOS.map((tempo) => ({
         key: tempoFilterKey(tempo),
         label: TEMPO_LABELS[tempo][locale],
       })),
       flag('live'),
     ];
   }
+  if (tab === 'events') {
+    return CATEGORIES.map((category) => ({
+      key: categoryFilterKey(category),
+      label: CATEGORY_LABELS[category][locale],
+    }));
+  }
   return [
-    flag(tab === 'events' ? 'festival' : 'beginner'),
+    flag('beginner'),
     ...dances.map(({ slug, name }) => ({ key: danceFilterKey(slug), label: name })),
   ];
 }

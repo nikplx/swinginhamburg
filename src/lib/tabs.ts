@@ -10,4 +10,7 @@ export const TAB_TYPES: Record<Tab, EventType> = {
   classes: 'class',
 };
 
+/** Classes are a weekly schedule, so they only have the list. */
+export const hasCalendar = (tab: Tab): boolean => tab !== 'classes';
+
 export const isTab = (value: unknown): value is Tab => TABS.includes(value as Tab);

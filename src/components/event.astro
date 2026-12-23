@@ -1,8 +1,8 @@
 ---
 import TempoScale from "./tempoScale.astro";
 import type { Locale } from "../i18n";
-import { eventFlags, FLAG_LABELS } from "../lib/filters";
-import { danceKey, timeRange, type OccurrenceView } from "../lib/occurrences";
+import { eventTags } from "../lib/filters";
+import { timeRange, type OccurrenceView } from "../lib/occurrences";
 import { shortAddress } from "../lib/location";
 
 interface Props {
@@ -18,20 +18,7 @@ const venueText = [venue?.name, venueAddress].filter(Boolean).join(", ");
 
 const organizers = event.organizers.filter((organizer) => organizer.name);
 
-const flagTags = eventFlags(event).map((flag) => FLAG_LABELS[flag][locale]);
-// Tags link to the dance's section on the swing page, which uses the same key.
-// Socials have no dance style.
-const danceTags = event.type === "social" ? [] : event.danceStyles.length
-  ? event.danceStyles.map((style) => ({
-      name: style.shortName ?? style.name ?? "",
-      href: `/${locale}/swing#${danceKey(style)}`,
-    }))
-  : [
-      {
-        name: locale === "en" ? "Style not specified" : "Stil nicht angegeben",
-        href: `/${locale}/swing`,
-      },
-    ];
+const tags = eventTags(event, locale);
 
 // Entries are listed under a date heading, so only the time is shown.
 const timeLabel = timeRange(occurrence);
@@ -88,17 +75,12 @@ const hasDetails = Boolean(
   </div>
 
   {
-    (event.musicStyle || flagTags.length > 0 || danceTags.length > 0) && (
+    (event.musicStyle || tags.length > 0) && (
       <div class="listing-tags-row">
         <div class="workshop-tags-group">
           {event.musicStyle && <TempoScale value={event.musicStyle} locale={locale} />}
-          {flagTags.map((tag) => (
+          {tags.map((tag) => (
             <span class="listing-tag">{tag}</span>
-          ))}
-          {danceTags.map((tag) => (
-            <a href={tag.href} class="listing-tag">
-              {tag.name}
-            </a>
           ))}
         </div>
       </div>
