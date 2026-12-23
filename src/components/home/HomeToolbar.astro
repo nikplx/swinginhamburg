@@ -94,7 +94,7 @@ const tabs: { key: Tab; label: string }[] = [
 
 <script>
   import { getState, setState, subscribe, toggleFilter } from "../../scripts/homeState";
-  import { isTab } from "../../lib/tabs";
+  import { hasCalendar, isTab } from "../../lib/tabs";
 
   const tabButtons = [...document.querySelectorAll<HTMLButtonElement>(".page-tabs [data-tab]")];
   const filterTags = [...document.querySelectorAll<HTMLButtonElement>(".filter-panel [data-filter]")];
@@ -145,6 +145,7 @@ const tabs: { key: Tab; label: string }[] = [
       tag.setAttribute("aria-pressed", String(selected));
     }
     const calendarOpen = state.view === "calendar";
+    if (calendarToggle) calendarToggle.hidden = !hasCalendar(state.tab);
     calendarToggle?.classList.toggle("active", calendarOpen);
     calendarToggle?.setAttribute("aria-pressed", String(calendarOpen));
 
@@ -248,6 +249,10 @@ const tabs: { key: Tab; label: string }[] = [
     transition:
       color 0.18s ease,
       background-color 0.18s ease;
+  }
+
+  .filter-toggle[hidden] {
+    display: none;
   }
 
   .filter-toggle :global(svg) {

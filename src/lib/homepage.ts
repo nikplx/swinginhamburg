@@ -18,8 +18,7 @@ import {
 } from './occurrences';
 import {
   eventFilterKeys,
-  eventFlags,
-  FLAG_LABELS,
+  eventTags,
   tabFilters,
   type FilterOption,
 } from './filters';
@@ -101,8 +100,8 @@ const organizerNames = ({ event }: OccurrenceView) =>
     .filter(Boolean)
     .join(' · ');
 /** Courses are listed by school; their stored title only repeats the dance styles. */
-const displayTitle = (occurrence: OccurrenceView) =>
-  (occurrence.event.type === 'class' && organizerNames(occurrence)) || occurrence.event.title;
+const courseTitle = (occurrence: OccurrenceView) =>
+  organizerNames(occurrence) || occurrence.event.title;
 const byStart = (a: OccurrenceView, b: OccurrenceView) => a.start.localeCompare(b.start);
 
 /**
@@ -168,7 +167,7 @@ function weekdayGroups(
     isOpen: true,
     entries: byWeekday
       .get(weekday)!
-      .sort((a, b) => displayTitle(a).localeCompare(displayTitle(b), locale))
+      .sort((a, b) => courseTitle(a).localeCompare(courseTitle(b), locale))
       .map((occurrence) => ({
         occurrence,
         tags: tagsFor(occurrence),
@@ -177,17 +176,19 @@ function weekdayGroups(
   }));
 }
 
+/** Socials and events; classes have no calendar (see `hasCalendar`). */
 function calendarData(
   occurrences: OccurrenceView[],
   min: string,
   max: string,
   locale: Locale,
 ): Homepage['calendar'] {
-  const entries: CalendarEntry[] = occurrences.map((occurrence) => ({
+  const shown = occurrences.filter(({ event }) => event.type !== 'class');
+  const entries: CalendarEntry[] = shown.map((occurrence) => ({
     date: occurrence.date,
     time: occurrence.allDay ? '' : formatTime(occurrence.start),
     timeRange: timeRange(occurrence) ?? '',
-    title: displayTitle(occurrence),
+    title: occurrence.event.title,
     type: occurrence.event.type,
     eventId: String(occurrence.eventId),
     tags: tagsFor(occurrence),
@@ -197,26 +198,18 @@ function calendarData(
 
   // Details are stored once per event, not repeated for every occurrence.
   const events: Record<string, CalendarEventDetail> = {};
-  for (const occurrence of occurrences) {
+  for (const occurrence of shown) {
     const { eventId, event } = occurrence;
     const key = String(eventId);
     if (events[key]) continue;
     events[key] = {
-      title: displayTitle(occurrence),
+      title: event.title,
       type: event.type,
       description: event.description,
-      // Already the title of a class.
-      organizers: event.type === 'class' ? '' : organizerNames(occurrence),
+      organizers: organizerNames(occurrence),
       location: venueLine(event.location),
-      websites:
-        event.type === 'class'
-          ? event.organizers.flatMap(({ website }) => (website ? [website] : []))
-          : [],
       musicStyle: event.musicStyle,
-      tags: [
-        ...eventFlags(event).map((flag) => FLAG_LABELS[flag][locale]),
-        ...event.danceStyles.map((style) => style.shortName ?? style.name ?? ''),
-      ].filter(Boolean),
+      tags: eventTags(event, locale),
     };
   }
 

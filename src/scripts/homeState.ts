@@ -3,7 +3,7 @@
  * panels and the calendar. Components never read each other's DOM; they
  * change this state and subscribe to it.
  */
-import { TABS, type Tab } from '../lib/tabs';
+import { hasCalendar, TABS, type Tab } from '../lib/tabs';
 
 export interface HomeState {
   tab: Tab;
@@ -34,6 +34,7 @@ export const getState = (): HomeState => state;
 export function setState(patch: Partial<HomeState>, meta: ChangeMeta = { animate: true }) {
   const previous = state;
   state = { ...state, ...patch };
+  if (!hasCalendar(state.tab)) state.view = 'list';
   for (const listener of listeners) listener(state, previous, meta);
 }
 

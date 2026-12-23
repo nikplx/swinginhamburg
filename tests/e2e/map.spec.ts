@@ -44,13 +44,13 @@ test('exactly one offer is selected and brings its own filters', async ({ page }
   await page.goto('/de/map');
   await expect(page.locator('[data-offer]')).toHaveCount(3);
   expect(await selected()).toEqual(['socials']);
-  expect(await visibleKeys()).toEqual(['tempo:slow', 'tempo:fast', 'live']);
+  expect(await visibleKeys()).toEqual(['tempo:slow', 'tempo:mid', 'tempo:fast', 'live']);
   await page.click('[data-filter="live"]');
   await expect(count).toHaveText('1');
 
   await page.click('[data-offer="events"]');
   expect(await selected()).toEqual(['events']);
-  expect((await visibleKeys())[0]).toBe('festival');
+  expect(await visibleKeys()).toEqual(['category:festival', 'category:workshop', 'category:other']);
   await expect(count).toHaveText('');
 
   // Every offer keeps its selection; "Alle" clears it.
