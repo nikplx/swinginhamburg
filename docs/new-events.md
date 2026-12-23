@@ -401,7 +401,7 @@ tab's horizon.
 | Access | `cms/src/access.ts` |
 | Schedule/occurrence engine | `cms/src/lib/occurrences/{types,schedule,expand,prune,time,cache}.ts` |
 | Public endpoint | `cms/src/endpoints/occurrences.ts` (`/api/occurrences`) |
-| Admin components | `cms/src/components/{ScheduleField,LocationPicker,DanceStylesLabel,MusicStyleField,OrganizerLocationDefault,CharacterLimitDescription,HideLocaleSwitcherForSchool,CoursesNavLink,EventTypeField,RedirectClassEventToCourses}.tsx`, `useAdminText.ts` |
+| Admin components | `cms/src/components/{ScheduleField,LocationPicker,DanceStylesLabel,MusicStyleField,OrganizerLocationDefault,CharacterLimitDescription,HideLocaleSwitcherForSchool,MainNavLinks,EventTypeField,RedirectClassEventToCourses}.tsx`, `useAdminText.ts` |
 | Courses admin view | `cms/src/views/Courses/` (`index.tsx`, `CoursesEditor.tsx`, `CourseLocationInput.tsx`, `Courses.scss`), `cms/src/lib/courses/{types,server}.ts` |
 | Courses endpoint | `cms/src/endpoints/courses.ts` (`POST /api/courses`) |
 | Fields | `cms/src/fields/{location,editors}.ts` |
