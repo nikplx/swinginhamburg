@@ -13,7 +13,25 @@ test('markers open popups that link to the homepage', async ({ page }) => {
   // Markers can overlap; any of them opens a popup.
   await marker.click({ force: true });
   const link = page.locator('.custom-popup-content a').first();
-  await expect(link).toHaveAttribute('href', /^\/de\/\?event=\d+$/);
+  await expect(link).toHaveAttribute('href', /^\/de\/\?event=\d+(,\d+)*$/);
+});
+
+test('popups list every event once and link to all of its entries', async ({ page }) => {
+  await page.goto('/de/map');
+  const locations: { events: { eventIds: string[]; type: string; title: string; organizers: string }[] }[] =
+    JSON.parse((await page.locator('#map-data').textContent()) ?? '[]');
+  for (const { events } of locations) {
+    const keys = events.map((e) => [e.type, e.title, e.organizers].join('|'));
+    expect(new Set(keys).size).toBe(keys.length);
+  }
+
+  const split = locations.flatMap((l) => l.events).find((e) => e.type !== 'class' && e.eventIds.length > 1);
+  test.skip(!split, 'no event stored as several entries');
+  await page.goto(`/de?event=${split!.eventIds.join(',')}`);
+  const shown = await page
+    .locator('[data-entry]:not([hidden])')
+    .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.eventId!));
+  expect([...new Set(shown)].sort()).toEqual([...split!.eventIds].sort());
 });
 
 test('day filter hides markers without events that day', async ({ page }) => {
@@ -73,6 +91,15 @@ test('mobile drawer toggles', async ({ page }) => {
   const toggle = page.locator('.mobile-filter-toggle');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // The drawer spans the whole width and sits on the bottom edge.
+  await expect
+    .poll(() =>
+      page.locator('#map-filter-panel').evaluate((el) => {
+        const { left, right, bottom } = el.getBoundingClientRect();
+        return [left, right, bottom].map(Math.round);
+      }),
+    )
+    .toEqual([0, 390, 800]);
   await page.click('.close-filter-btn');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });

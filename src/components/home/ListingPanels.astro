@@ -118,7 +118,7 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
     const url = new URL(window.location.href);
     url.searchParams.delete("event");
     history.replaceState(null, "", url);
-    setState({ eventId: null });
+    setState({ eventIds: [] });
   });
 
   // --- Panel visibility -----------------------------------------------------
@@ -153,12 +153,13 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
 
   // --- Filtering ------------------------------------------------------------
 
-  function applyFilters({ filters: filtersByTab, eventId }: HomeState) {
+  function applyFilters({ filters: filtersByTab, eventIds }: HomeState) {
+    const focused = eventIds.length > 0;
     for (const panel of panels) {
       const { tab } = panel.dataset;
       if (!isTab(tab)) continue;
       const filters = filtersByTab[tab];
-      const narrowed = filters.size > 0 || eventId !== null;
+      const narrowed = filters.size > 0 || focused;
       let panelHasMatch = false;
 
       for (const group of panel.querySelectorAll<HTMLElement>("[data-group]")) {
@@ -172,7 +173,7 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
           const focusOnly = entry.dataset.focusOnly !== undefined;
           const match =
             matchesFilters((entry.dataset.tags ?? "").split(",").filter(Boolean), filters) &&
-            (eventId === null ? !focusOnly : entry.dataset.eventId === eventId);
+            (focused ? eventIds.includes(entry.dataset.eventId ?? "") : !focusOnly);
           entry.hidden = !match;
           entry.classList.remove("is-first-visible", "is-last-visible");
           if (match) visibleEntries.push(entry);
@@ -184,7 +185,7 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
           visibleEntries[visibleEntries.length - 1].classList.add("is-last-visible");
         }
 
-        if (eventId !== null && visibleEntries.length === 1) {
+        if (focused && visibleEntries.length === 1) {
           const accordion = visibleEntries[0].querySelector<HTMLElement>("[data-entry-accordion]");
           const details = accordion?.querySelector<HTMLElement>("[data-entry-details]");
           const trigger = accordion?.querySelector<HTMLButtonElement>("[data-entry-toggle]");
@@ -205,11 +206,11 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
       if (noMatch) noMatch.hidden = !(narrowed && !panelHasMatch);
     }
 
-    if (focusNote) focusNote.hidden = eventId === null;
+    if (focusNote) focusNote.hidden = !focused;
   }
 
   subscribe((state, previous, meta) => {
-    if (state.filters !== previous.filters || state.eventId !== previous.eventId || !meta.animate) {
+    if (state.filters !== previous.filters || state.eventIds !== previous.eventIds || !meta.animate) {
       applyFilters(state);
     }
 

@@ -184,6 +184,31 @@ test('filters narrow the list and can be reset', async ({ page }) => {
   expect(await page.locator('#content-socials [data-entry]:not([data-focus-only])[hidden]').count()).toBe(0);
 });
 
+test('opening a calendar entry leaves the page behind it in place', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 700 });
+  await page.goto('/de');
+  await page.click('[data-calendar-toggle]');
+  await page.evaluate(() => window.scrollTo(0, 250));
+  const pill = page.locator('.calendar-pill:visible').first();
+  test.skip((await pill.count()) === 0, 'no calendar entries this month');
+  const positions = () =>
+    page.evaluate(() =>
+      ['.site-header', '.sidebar', '#calendar-view'].map((selector) =>
+        Math.round(document.querySelector(selector)!.getBoundingClientRect().top),
+      ),
+    );
+
+  const before = await positions();
+  // Dispatched, because a real click may scroll the page first.
+  await pill.dispatchEvent('click');
+  await expect(page.locator('[data-calendar-modal]')).toBeVisible();
+  expect(await positions()).toEqual(before);
+  await page.mouse.move(5, 690);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(200);
+  expect(await positions()).toEqual(before);
+});
+
 test('?event= from the map focuses that event and can be reset', async ({ page }) => {
   const { occurrences, events } = await upcoming(30);
   const target = occurrences.find((o) => events[String(o.eventId)]?.type === 'event');

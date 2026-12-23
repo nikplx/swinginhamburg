@@ -6,6 +6,7 @@ import SurveyBox from "../../components/home/SurveyBox.astro";
 import Layout from "../../components/layout.astro";
 import RichText from "../../components/richtText.astro";
 import type { Locale } from "../../i18n";
+import { parseEventIds } from "../../lib/eventLink";
 import { buildHomepage } from "../../lib/homepage";
 import { addDays, addMonths, fetchOccurrences, todayInBerlin } from "../../lib/occurrences";
 import { payload } from "../../utils";
@@ -33,7 +34,7 @@ const home = buildHomepage(occurrences, {
   today,
   calendarFrom,
   calendarTo,
-  focusEventId: Astro.url.searchParams.get("event"),
+  focusEventIds: parseEventIds(Astro.url.searchParams.get("event")),
 });
 ---
 
@@ -66,27 +67,30 @@ const home = buildHomepage(occurrences, {
 
 <script>
   // Initial state from the URL: #socials / #events / #classes picks a tab;
-  // ?event=<id> (from map popups) narrows the list to that event and opens
-  // the tab that contains it.
+  // ?event=<id>[,<id>] (from map popups) narrows the list to those entries and
+  // opens the tab that contains them.
+  import { parseEventIds } from "../../lib/eventLink";
   import { isTab } from "../../lib/tabs";
   import { setState } from "../../scripts/homeState";
 
   const hashTab = window.location.hash.slice(1);
-  const eventId = new URLSearchParams(window.location.search).get("event");
+  const eventIds = parseEventIds(new URLSearchParams(window.location.search).get("event"));
 
   let tab = isTab(hashTab) ? hashTab : undefined;
-  let focusedEvent: string | null = null;
-  if (eventId) {
+  let focusedEvents: string[] = [];
+  if (eventIds.length > 0) {
     // Unknown or past events are ignored rather than hiding every entry.
-    const entry = document.querySelector(`[data-entry][data-event-id="${CSS.escape(eventId)}"]`);
+    const entry = document.querySelector(
+      eventIds.map((id) => `[data-entry][data-event-id="${CSS.escape(id)}"]`).join(","),
+    );
     const panelTab = entry?.closest<HTMLElement>("[data-tab]")?.dataset.tab;
     if (isTab(panelTab)) {
       tab = panelTab;
-      focusedEvent = eventId;
+      focusedEvents = eventIds;
     }
   }
 
-  setState({ ...(tab && { tab }), eventId: focusedEvent }, { animate: false });
+  setState({ ...(tab && { tab }), eventIds: focusedEvents }, { animate: false });
 
   // Back/forward between #socials / #events / #classes.
   window.addEventListener("hashchange", () => {

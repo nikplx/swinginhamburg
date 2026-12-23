@@ -10,8 +10,8 @@ export interface HomeState {
   view: 'list' | 'calendar';
   /** Selected filter keys per tab (see `lib/filters`). Empty = no filter. */
   filters: Readonly<Record<Tab, ReadonlySet<string>>>;
-  /** Set when arriving from a map popup (`?event=<id>`). */
-  eventId: string | null;
+  /** Set when arriving from a map popup (`?event=<id>[,<id>]`). Empty = no focus. */
+  eventIds: readonly string[];
 }
 
 export interface ChangeMeta {
@@ -25,7 +25,7 @@ let state: HomeState = {
   tab: 'socials',
   view: 'list',
   filters: Object.fromEntries(TABS.map((tab) => [tab, new Set()])) as unknown as HomeState['filters'],
-  eventId: null,
+  eventIds: [],
 };
 const listeners = new Set<Listener>();
 

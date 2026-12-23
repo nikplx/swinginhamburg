@@ -211,8 +211,8 @@ Each metadata field belongs to one event type. The CMS empties the others on sav
 (`clearForeignMetadata` in `cms/src/hooks/events/prepare.ts`), and `/api/occurrences` always returns
 them as `null` / `false` / `[]`. Homepage filters follow the active tab (`src/lib/filters.ts`):
 socials by music tempo and live music, events by category, classes by beginner and dance style. Options of one group widen the result, different groups narrow it.
-The map offers the same filters for its selected offer; with filters active it only shows schools
-that have a matching class.
+The map offers the same filters for its selected offer. It only shows places with dates: classes
+appear where they take place, a school's default address gets no marker.
 
 `organizers[].website` is the first entry of the organization's `links` (http/https only, else
 `null`); classes show it in the list.
@@ -388,7 +388,8 @@ it: socials 14 days, events 30 days, classes 90 days (one entry per class and we
 titled by school, with the course plan note always visible; times, level and title are not shown).
 The beginner flag of a class is a remark in the accent colour, not a tag. The calendar only covers
 socials and events; classes have no calendar view. Map popups
-link to `/?event=<id>`, which narrows the list to that event and includes its dates even beyond the
+list each event once (same type, title and organizers at one venue, even if stored as several entries) and
+link to `/?event=<id>[,<id>]`, which narrows the list to that event and includes its dates even beyond the
 tab's horizon.
 
 ---

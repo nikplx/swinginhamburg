@@ -254,8 +254,8 @@ const TEXT = {
 /**
  * @param occurrences everything in [calendarFrom, calendarTo]; the list
  *   horizons are subsets of that range.
- * @param options.focusEventId `?event=` from a map popup. The map covers a
- *   longer range than the socials/events lists, so the focused event's
+ * @param options.focusEventIds `?event=` from a map popup. The map covers a
+ *   longer range than the socials/events lists, so the focused events'
  *   upcoming dates are listed even beyond the tab's horizon.
  */
 export function buildHomepage(
@@ -265,10 +265,10 @@ export function buildHomepage(
     today: string;
     calendarFrom: string;
     calendarTo: string;
-    focusEventId?: string | null;
+    focusEventIds?: readonly string[];
   },
 ): Homepage {
-  const { locale, today, calendarFrom, calendarTo, focusEventId } = options;
+  const { locale, today, calendarFrom, calendarTo, focusEventIds = [] } = options;
 
   const horizonOf = (type: EventType) => addDays(today, HORIZON_DAYS[type]);
   const upcoming = (type: EventType) => {
@@ -277,7 +277,7 @@ export function buildHomepage(
       (o) =>
         o.event.type === type &&
         o.date >= today &&
-        (o.date <= until || String(o.eventId) === focusEventId),
+        (o.date <= until || focusEventIds.includes(String(o.eventId))),
     );
   };
 
@@ -297,10 +297,10 @@ export function buildHomepage(
   });
 
   const focusMissing =
-    Boolean(focusEventId) &&
+    focusEventIds.length > 0 &&
     !panels.some((panel) =>
       panel.groups.some((group) =>
-        group.entries.some((entry) => String(entry.occurrence.eventId) === focusEventId),
+        group.entries.some((entry) => focusEventIds.includes(String(entry.occurrence.eventId))),
       ),
     );
 

@@ -713,8 +713,9 @@ const data = toJsonScript({ min, max, entries, events });
     display: none;
   }
 
-  html.calendar-modal-open,
-  html.calendar-modal-open body {
+  /* Only on html: locking body as well turns it into a scroll container, which
+     makes the sticky header and sidebar jump. */
+  html.calendar-modal-open {
     overflow: hidden;
   }
 
