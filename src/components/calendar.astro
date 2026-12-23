@@ -1,4 +1,7 @@
 ---
+import TempoScale from "./tempoScale.astro";
+import type { Locale } from "../i18n";
+import { TEMPOS } from "../lib/filters";
 import { toJsonScript } from "../utils";
 
 export interface CalendarEntry {
@@ -18,14 +21,18 @@ export interface CalendarEntry {
 export interface CalendarEventDetail {
   title: string;
   type: string;
-  descriptionHtml: string;
+  description: string;
   organizers: string;
   location: string;
-  danceLabels?: string[];
+  /** Websites of the schools; classes only. */
+  websites: string[];
+  musicStyle: (typeof TEMPOS)[number] | null;
+  /** Live music, festival, beginners and dance styles. */
+  tags: string[];
 }
 
 interface Props {
-  locale: string;
+  locale: Locale;
   /** First month covered by the dataset, `YYYY-MM`. */
   min: string;
   /** Last month covered by the dataset, `YYYY-MM`. */
@@ -139,13 +146,24 @@ const data = toJsonScript({ min, max, entries, events });
     </div>
   </dialog>
 
+  {/* Cloned into the dialog, so the scale is only defined once. */}
+  {
+    TEMPOS.map((tempo) => (
+      <template data-tempo-template={tempo}>
+        <TempoScale value={tempo} locale={locale} />
+      </template>
+    ))
+  }
+
   <script type="application/json" id="calendar-data" is:inline set:html={data} />
 </section>
 
 <script>
   import type { CalendarEntry, CalendarEventDetail } from "./calendar.astro";
   import { TAB_TYPES } from "../lib/tabs";
-  import { getState, matchesFilters, setState, subscribe } from "../scripts/homeState";
+  import { matchesFilters } from "../lib/filters";
+  import { websiteLabel } from "../lib/website";
+  import { getState, setState, subscribe } from "../scripts/homeState";
 
   const calendarView = document.getElementById("calendar-view") as HTMLElement | null;
 
@@ -243,7 +261,7 @@ const data = toJsonScript({ min, max, entries, events });
       return (entriesByDate.get(dateKey) ?? []).filter(
         (entry) =>
           entry.type === type &&
-          matchesFilters(entry.tags.split(",").filter(Boolean), filters),
+          matchesFilters(entry.tags.split(",").filter(Boolean), filters[tab]),
       );
     };
 
@@ -299,10 +317,16 @@ const data = toJsonScript({ min, max, entries, events });
     };
 
     const createTagsNode = (detail?: EventDetail): HTMLElement | null => {
-      const labels = detail?.danceLabels ?? [];
-      if (labels.length === 0) return null;
+      const labels = detail?.tags ?? [];
+      const tempo =
+        detail?.musicStyle &&
+        calendarView.querySelector<HTMLTemplateElement>(
+          `[data-tempo-template="${detail.musicStyle}"]`,
+        );
+      if (labels.length === 0 && !tempo) return null;
       const wrap = document.createElement("div");
       wrap.className = "calendar-modal__tags";
+      if (tempo) wrap.append(tempo.content.cloneNode(true));
       for (const label of labels) {
         const pill = document.createElement("span");
         pill.className = "listing-tag";
@@ -316,11 +340,10 @@ const data = toJsonScript({ min, max, entries, events });
       const container = document.createElement("div");
       container.className = "calendar-modal__text";
 
-      if (detail?.descriptionHtml) {
-        const desc = document.createElement("div");
+      if (detail?.description) {
+        const desc = document.createElement("p");
         desc.className = "calendar-modal__desc";
-        // Safe: server-converted Lexical HTML from Payload CMS.
-        desc.innerHTML = detail.descriptionHtml;
+        desc.textContent = detail.description;
         container.append(desc);
       }
       if (detail?.organizers) {
@@ -328,6 +351,17 @@ const data = toJsonScript({ min, max, entries, events });
         org.className = "calendar-modal__organizer";
         org.textContent = detail.organizers;
         container.append(org);
+      }
+      for (const website of detail?.websites ?? []) {
+        const line = document.createElement("p");
+        line.className = "calendar-modal__website";
+        const link = document.createElement("a");
+        link.href = website;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = websiteLabel(website);
+        line.append(link);
+        container.append(line);
       }
       return container;
     };
@@ -407,6 +441,11 @@ const data = toJsonScript({ min, max, entries, events });
             detailsWrap.append(loc);
           }
           detailsWrap.append(createDetailContent(detail));
+          if (!detailsWrap.textContent) {
+            expandBtn.remove();
+            list.append(item);
+            continue;
+          }
           item.append(detailsWrap);
 
           const toggleItem = () => {
@@ -1147,21 +1186,41 @@ const data = toJsonScript({ min, max, entries, events });
     color: var(--text-main);
   }
 
-  .calendar-modal__desc :where(p) {
-    margin: 0 0 10px;
-  }
-
-  .calendar-modal__desc :where(p:last-child) {
-    margin-bottom: 0;
-  }
-
-  .calendar-modal__desc :where(a) {
-    color: var(--accent);
+  .calendar-modal__desc {
+    margin: 0;
+    white-space: pre-line;
   }
 
   .calendar-modal__organizer {
     margin: 10px 0 0;
     font-weight: 600;
+  }
+
+  .calendar-modal__website {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .calendar-modal__desc + .calendar-modal__website {
+    margin-top: 10px;
+  }
+
+  .calendar-modal__website::before {
+    content: "→" / "";
+    margin-right: 0.375rem;
+    color: var(--accent);
+  }
+
+  .calendar-modal__website a {
+    color: inherit;
+    font-style: italic;
+    text-underline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .calendar-modal__website a:hover {
+      color: var(--accent);
+    }
   }
 
   /* Cancelled entries in modal */

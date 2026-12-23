@@ -166,8 +166,8 @@ const locations: MapLocation[] = [...venues.values()].map(
 );
 const danceFilters = collectDanceFilters(mappedOccurrences);
 
+// Exactly one is always selected; the first is the default.
 const offerButtons: { key: string; de: string; en: string }[] = [
-  { key: "all", de: "Alle", en: "All" },
   { key: "socials", de: "Socials", en: "Socials" },
   { key: "events", de: "Events", en: "Events" },
   { key: "tanzschulen", de: "Tanzschulen", en: "Schools" },
@@ -257,7 +257,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
       {
         danceFilters.length > 0 && (
-          <div class="filter-section">
+          <div class="filter-section" data-dance-section hidden>
             <p class="filter-heading">{locale === "de" ? "Nach Tanz" : "By Dance"}</p>
             <div class="filter-pill-row">
               <button
@@ -340,28 +340,26 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   // --- Filters ----------------------------------------------------------------
 
-  let offerFilter = "all";
+  /** Event type shown for each offer button. */
+  const OFFER_TYPES: Record<string, string> = {
+    socials: "social",
+    events: "event",
+    tanzschulen: "class",
+  };
+  let offerFilter = "socials";
   let dayFilter = "all";
   const danceFilters = new Set<string>();
-
-  const matchesOffer = (type: string): boolean => {
-    if (offerFilter === "all") return true;
-    if (offerFilter === "socials") return type === "social";
-    if (offerFilter === "events") return type === "event";
-    if (offerFilter === "tanzschulen") return type === "class";
-    return true;
-  };
 
   const matchingEvents = (location: MapLocation) =>
     location.events.filter(
       (event) =>
-        matchesOffer(event.type) &&
+        event.type === OFFER_TYPES[offerFilter] &&
         (dayFilter === "all" || event.weekday === dayFilter) &&
         (danceFilters.size === 0 || event.danceTags.some((tag) => danceFilters.has(tag))),
     );
 
   const matchingSchools = (location: MapLocation): MapSchool[] => {
-    if (offerFilter !== "all" && offerFilter !== "tanzschulen") return [];
+    if (offerFilter !== "tanzschulen") return [];
     return (location.schools ?? []).filter((school) => {
       const dayOk =
         dayFilter === "all" ||
@@ -475,8 +473,8 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   const desktopCountEl = document.querySelector<HTMLElement>("[data-map-filter-count-desktop]");
 
   const updateFilterBadges = () => {
-    const count =
-      (offerFilter !== "all" ? 1 : 0) + (dayFilter !== "all" ? 1 : 0) + danceFilters.size;
+    // One offer is always selected, so it does not count as a filter.
+    const count = (dayFilter !== "all" ? 1 : 0) + danceFilters.size;
     drawerToggle?.classList.toggle("has-active-filters", count > 0);
     expandDesktopBtn?.classList.toggle("has-active-filters", count > 0);
     if (mobileCountEl) {
@@ -513,6 +511,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   );
   expandDesktopBtn?.addEventListener("click", () => setDesktopCollapsed(false));
 
+  const danceSection = document.querySelector<HTMLElement>("[data-dance-section]");
   const offerButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-offer]")];
   const selectOffer = (key: string) => {
     offerFilter = key;
@@ -521,12 +520,18 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       btn.classList.toggle("selected", active);
       btn.setAttribute("aria-pressed", String(active));
     }
+    // Socials have no dance style, so that filter would only empty the map.
+    if (danceSection) danceSection.hidden = key === "socials";
+    if (key === "socials") {
+      danceFilters.clear();
+      syncDanceButtons();
+    }
     updateFilterBadges();
     renderMarkers();
   };
 
   for (const button of offerButtons) {
-    button.addEventListener("click", () => selectOffer(button.dataset.offer ?? "all"));
+    button.addEventListener("click", () => selectOffer(button.dataset.offer ?? "socials"));
   }
 
   const danceAllBtn = document.querySelector<HTMLButtonElement>("[data-dance-all]");
@@ -580,12 +585,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   // Deep-link support (e.g. from Tanzschulen "→ KARTE" → ?angebot=tanzschulen)
   const initialOffer = new URLSearchParams(window.location.search).get("angebot")?.toLowerCase();
-  if (initialOffer && offerButtons.some((btn) => btn.dataset.offer === initialOffer)) {
-    selectOffer(initialOffer);
-  } else {
-    updateFilterBadges();
-    renderMarkers();
-  }
+  selectOffer(initialOffer && initialOffer in OFFER_TYPES ? initialOffer : offerFilter);
 </script>
 
 <style>

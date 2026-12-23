@@ -30,6 +30,29 @@ test('day filter hides markers without events that day', async ({ page }) => {
   expect(await page.locator('.sih-map-marker').count()).toBe(all);
 });
 
+test('exactly one offer is selected; dance styles only apply to events and schools', async ({ page }) => {
+  const selected = () =>
+    page
+      .locator('[data-offer][aria-pressed="true"]')
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.offer));
+  const dances = page.locator('[data-dance-section]');
+
+  await page.goto('/de/map');
+  await expect(page.locator('[data-offer]')).toHaveCount(3);
+  expect(await selected()).toEqual(['socials']);
+  await expect(dances).toBeHidden();
+  await expect(page.locator('[data-map-filter-count-desktop]')).toBeHidden();
+
+  await page.click('[data-offer="events"]');
+  expect(await selected()).toEqual(['events']);
+  await expect(dances).toBeVisible();
+  await page.click('[data-offer="events"]');
+  expect(await selected()).toEqual(['events']);
+
+  await page.goto('/de/map?angebot=tanzschulen');
+  expect(await selected()).toEqual(['tanzschulen']);
+});
+
 test('mobile drawer toggles', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/de/map');

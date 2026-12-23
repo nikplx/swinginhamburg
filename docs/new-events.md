@@ -19,7 +19,7 @@ public `/api/occurrences` endpoint, and reworks access control, admin UX and i18
 | `schools` collection, `School` type, `/api/schools` | `organizations` collection, `Organization` type, `/api/organizations` |
 | `teachers` collection | removed |
 | `event.type`: `class, social, workshop, talk, walk, festival, other` | **`social, event, class`** (default `event`; workshops are events) |
-| `organizations.description`: plain string (textarea) | **Lexical rich-text JSON** |
+| `organizations.description`: plain string (textarea) | **plain-text group `{ de, en }`** (two required textareas, max. 2000 chars each) |
 | `school.address`, point `location` tuple | `event.location` group with `name`, address parts, `address`, `lat`, `lng`, `directionsNote` |
 | `/schools` page | `/organizations` page |
 | Weekly class rows with `weekday` + times | `schedule` blocks + expanded occurrences (see §2) |
@@ -37,10 +37,13 @@ The public content endpoints are still plain Payload REST (`/api/...`). For cale
 | --- | --- | --- |
 | `title` | text | required, **not localized** |
 | `type` | select | `social` \| `event` \| `class`; default `event` |
-| `description` | richText | localized (`de`, `en`), Lexical JSON; no headings/uploads in the editor |
+| `description` | group | plain text in both languages: `{ de, en }`, two required textareas (max. 2000 characters each); not localized, so no locale switch is needed |
 | `organizers` | relationship → `organizations` | required, `hasMany` (co-hosted events) |
-| `danceStyles` | relationship → `dances` | `hasMany`; required for `class` |
-| `level` | select | `all` \| `beginner` \| `intermediate` \| `advanced` \| `open`; only shown for classes |
+| `danceStyles` | relationship → `dances` | `hasMany`; required for `class`, not available for `social` |
+| `musicStyle` | select | socials only: `slow` \| `mid` \| `fast`, default `mid`, empty on older socials; edited as a slider |
+| `liveMusic` | checkbox | socials only |
+| `festival` | checkbox | events only |
+| `beginner` | checkbox | classes only; replaces the former `level` |
 | `location` | group | `name`, `street`, `houseNumber`, `postcode`, `district` (Stadtteil), `city`, `lat`, `lng`, `directionsNote`, plus `address` (one line, derived on save from the parts: "Schulterblatt 73, 20357 Hamburg"). Filled by the address search; parts stay editable. Any address requires coordinates |
 | `schedule` | blocks | always an **array** (max 1 row), see §2.2 |
 | `exceptions` | json | per-date overrides, see §2.3 |
@@ -56,7 +59,8 @@ API example:
   "type": "social",
   "organizers": [{ "id": 3, "name": "Swing in Hamburg", "slug": "swing-in-hamburg" }],
   "danceStyles": [{ "id": 1, "name": "Lindy Hop", "shortName": "Lindy", "slug": "lindy-hop" }],
-  "level": null,
+  "musicStyle": null, "liveMusic": false, "festival": false, "beginner": true,
+  "description": { "de": "…", "en": "…" },
   "location": { "name": "Café", "address": "Straße 1, 20095 Hamburg", "lat": 53.55, "lng": 10.0, "directionsNote": null },
   "schedule": [ { "blockType": "recurring", "frequency": "weekly", "interval": 1, "weekdays": ["WE"], "startDate": "2026-11-18", "startTime": "20:00", "endTime": "23:00", "endMode": "never" } ],
   "exceptions": {},
@@ -102,7 +106,7 @@ The expander applies these overrides; the occurrences endpoint already returns t
 | `name` | text | not localized |
 | `slug` | text | unique; used for links and filters |
 | `kind` | select | `school`, `association`, `individual`, `other` |
-| `description` | richText | localized, Lexical JSON (**was a plain string**) |
+| `description` | group | plain text in both languages: `{ de, en }`, two required textareas (max. 2000 characters each); not localized, so no locale switch is needed (**was localized Lexical rich text**) |
 | `links` | array | `{ label, url }` |
 | `defaultLocation` | group | same shape as event location; used to prefill new events |
 | `members` | relationship → `users` | **not exposed publicly** (restricted read); grants description editing |
@@ -147,8 +151,11 @@ frontend imports them directly).
       "id": 12,
       "title": "Wednesday Social",
       "type": "social",
-      "level": null,
-      "descriptionHtml": "<div class=\"payload-richtext\"><p>…</p></div>",
+      "musicStyle": "mid",
+      "liveMusic": true,
+      "festival": false,
+      "beginner": false,
+      "description": "Plain-text description in the requested locale (line breaks preserved).",
       "organizers": [{ "id": 3, "name": "Swing in Hamburg", "slug": "swing-in-hamburg" }],
       "danceStyles": [{ "id": 1, "name": "Lindy Hop", "shortName": "Lindy", "slug": "lindy-hop" }],
       "location": {
@@ -198,12 +205,31 @@ caches responses for 60 s, serves stale data if the CMS fails and otherwise retu
 `{ occurrences: [], unavailable: true }` so pages can show a notice instead of failing.
 `PAYLOAD_URL` is the REST base **including** `/api` (default `http://localhost:3000/api`).
 
+### Metadata per event type
+
+Each metadata field belongs to one event type. The CMS empties the others on save
+(`clearForeignMetadata` in `cms/src/hooks/events/prepare.ts`), and `/api/occurrences` always returns
+them as `null` / `false` / `[]`. Homepage filters follow the active tab (`src/lib/filters.ts`):
+socials by slow/fast music (not `mid`, the default) and live music, events by festival and dance style, classes by beginner and
+dance style. Options of one group widen the result, different groups narrow it.
+
+`organizers[].website` is the first entry of the organization's `links` (http/https only, else
+`null`); classes show it in the list and in the calendar dialog.
+
+New events start with sensible defaults: the organizer is the user's organization if they are linked
+to exactly one, and the location is the organizer's `defaultLocation` while there is exactly one
+organizer (`OrganizerLocationDefault.tsx` in the form, `prepareEvent` for API clients).
+
 ### Rendering rich text
 
-Every rich-text field has a read-only `<name>Html` sibling (e.g. `descriptionHtml`, `introHtml`,
-`faqHtml`) rendered by the CMS on read, in the requested locale, and sanitized (text escaped,
+Every rich-text field has a read-only `<name>Html` sibling (e.g. introHtml, faqHtml) rendered by the CMS on read, in the requested locale, and sanitized (text escaped,
 `javascript:`/`data:` links replaced by `#`). Insert it as is; the frontend does not depend on
-Lexical. The occurrences endpoint returns only `descriptionHtml`, not the Lexical state.
+Lexical. Event and organization descriptions are **plain text** (not Lexical): event
+descriptions are returned by `/api/occurrences` as a plain `description` string for the requested
+locale (falling back to the other language only when one is empty); organization descriptions are
+returned by `/api/organizations` as `{ de, en }`, and the organizations page reads
+`description[locale]` with fallback to the other language. Both render with line breaks preserved
+(`white-space: pre-line`), never as HTML.
 Implementation: `cms/src/fields/richTextHtml.ts` (virtual field, no database column).
 
 ### Direct REST access (filters, detail pages)
@@ -260,9 +286,38 @@ Additional rules:
   `npm run backfill:addresses` in `cms/` (`--dry-run` first); see the script header.
 - **Organization members**: Organizations → “Zugeordnete Benutzer”. Linked users see only their
   organizations/events and can edit the organization description.
-- **Event types** limited to Social / Event / Class, default **Event** (workshops are entered as events).
-- **Rich text restrictions**: no headings and no image uploads in event descriptions, organization
-  descriptions and the organizations page copy (`schools-global.howToLearn`).
+- **Event types** limited to Social / Event / Class, default **Event** (workshops are entered as
+  events). In the Events collection only **Social** and **Event** are selectable; `class` events
+  are managed through the Courses view and hidden from the Events list and internal event pickers.
+  Opening one by URL redirects to the Courses view of its organization.
+- **Courses view** (`Kurse / Courses`, `/admin/courses`): a simple Monday–Sunday table with weekday, dance
+  styles (same multi-select as Events `danceStyles`), location and optional note. A dropdown lists
+  every organization the user may edit (all for writers/admins, linked ones for everyone else); it
+  is hidden if there is only one. `?organization=<id>` preselects one.
+  - Storage is regular `events` with `type: 'class'`. A newly filled weekday creates one **all-day
+    weekly recurring** event (`endMode: 'never'`, `_status: 'published'`).
+  - Only edited weekdays are saved, in one transaction. Updating a class keeps its schedule,
+    exceptions and custom title. Emptying a row deletes that class.
+  - One class per weekday is deliberate. Weekdays with several classes, or with multi-weekday or
+    monthly classes, are read-only. Finished classes are not shown.
+  - The note is optional and is copied into both `description.de` and `description.en` (empty
+    string when blank). `title` is derived from the selected dance-style names (default/German
+    locale, comma-separated), falling back to the organization name. `location` uses the
+    organization's `defaultLocation` unless a row-specific override is picked. `class` events
+    skip the otherwise required description check. The Events `type` validation only
+    accepts `class` from server-side course operations (via request context).
+  - Save endpoint for the admin UI: `POST /api/courses` with
+    `{ organizationId, rows: [{ weekday, danceStyleIds, beginner, location, note }] }`; requires a logged-in
+    user who may edit the organization. Send only the edited weekdays; returns all reloaded rows.
+    Every event write goes through the normal Events validation/hooks and invalidates the
+    occurrences cache.
+- **Event and organization descriptions** are two plain-text textareas (Deutsch/English) with live
+  2000-character counters; both are required and no locale switching is needed.
+- **Content locale switcher**: the DE/EN document locale toggle in the admin header is hidden for
+  users with role `school` everywhere; writers/admins keep it. The admin UI language selector in
+  Account settings is unaffected.
+- **Rich text restrictions**: no headings and no image uploads in the organizations page copy
+  (`schools-global.howToLearn`).
 - **Time pickers** use 24-hour time (`HH:mm`) in both languages.
 - **i18n**: every field has German/English labels; custom components follow the admin language.
   Language switcher is in the account menu.
@@ -285,8 +340,19 @@ Applied in order (CMS `src/migrations`):
    `workshop` values become `event`.
 7. `20261121_135132_remove_system_role_last_confirmed` — removes the `system` user role (remaining
    system users become `guest`) and the `events.lastConfirmed` field.
+8. `20261222_211653_event_description_plain_text` — replaces the localized rich-text event
+   description with plain-text `description_de` / `description_en` columns (and version columns),
+   converting existing Lexical content to text before dropping the locale tables.
+9. `20261222_212815_organization_description_plain_text` — replaces the localized rich-text
+   organization description with plain-text `description_de` / `description_en` columns, converting
+   existing Lexical content to text before dropping `organizations_locales`.
 
-These are meant to be squashed into one migration before the first production deploy.
+10. `20261223_110254_event_type_metadata` — adds `musicStyle`, `liveMusic`, `festival` and `beginner`.
+11. `20261223_110603_drop_event_level` — turns the level `beginner` into the tick box and drops `level`.
+12. `20261223_111348_music_style_default` — new socials default to music style `mid`; existing rows are unchanged.
+
+Do not squash these: the live database has already run the earlier ones. The CMS runs pending
+migrations itself on production startup (`prodMigrations`).
 
 Deploy the CMS and the frontend **together**: the occurrences response format changed, and
 neither side reads the other's old format.
@@ -302,13 +368,16 @@ neither side reads the other's old format.
 | Rich text (CMS-rendered `*Html` fields) | `src/components/richtText.astro` |
 | Homepage UI | `src/pages/[locale]/index.astro`, `src/components/home/{HomeToolbar,ListingPanels,SurveyBox}.astro`, `src/components/calendar.astro` |
 | Client state shared by those components | `src/scripts/homeState.ts` |
-| Event card | `src/components/event.astro` |
+| Social/event entry | `src/components/event.astro` |
+| Course entry (weekly Courses view) | `src/components/course.astro` |
 | Map | `src/components/map.astro` |
 | Locale validation (404 for unknown locales) | `src/middleware.ts`, `src/i18n.ts` |
 | Typed CMS client, JSON embedding | `src/utils.ts` |
 
 The homepage makes one occurrences request (the calendar's 12 months) and derives the lists from
-it: socials 14 days, events 30 days, classes 90 days (one entry per class and weekday). Map popups
+it: socials 14 days, events 30 days, classes 90 days (one entry per class and weekday,
+titled by school, with the course plan note always visible; times, level and title are not shown).
+The calendar also titles classes by school. Map popups
 link to `/?event=<id>`, which narrows the list to that event and includes its dates even beyond the
 tab's horizon.
 
@@ -322,7 +391,9 @@ tab's horizon.
 | Access | `cms/src/access.ts` |
 | Schedule/occurrence engine | `cms/src/lib/occurrences/{types,schedule,expand,prune,time,cache}.ts` |
 | Public endpoint | `cms/src/endpoints/occurrences.ts` (`/api/occurrences`) |
-| Admin components | `cms/src/components/{ScheduleField,LocationPicker,DanceStylesLabel}.tsx`, `useAdminText.ts` |
+| Admin components | `cms/src/components/{ScheduleField,LocationPicker,DanceStylesLabel,MusicStyleField,OrganizerLocationDefault,CharacterLimitDescription,HideLocaleSwitcherForSchool,CoursesNavLink,EventTypeField,RedirectClassEventToCourses}.tsx`, `useAdminText.ts` |
+| Courses admin view | `cms/src/views/Courses/` (`index.tsx`, `CoursesEditor.tsx`, `CourseLocationInput.tsx`, `Courses.scss`), `cms/src/lib/courses/{types,server}.ts` |
+| Courses endpoint | `cms/src/endpoints/courses.ts` (`POST /api/courses`) |
 | Fields | `cms/src/fields/{location,editors}.ts` |
 | Event hooks | `cms/src/hooks/events/prepare.ts` |
 | Migrations | `cms/src/migrations/` |
@@ -339,10 +410,13 @@ Removed in the frontend: `src/components/class.astro`, `src/pages/[locale]/schoo
 - `lastDate` is `null` for open-ended recurring series.
 - An event whose end time is before its start time crosses midnight (a Saturday 23:00–02:00 event
   has `date` = Saturday and `end` = Sunday).
-- Organization `description` changed shape (string → Lexical JSON); old string handling will break.
+- Organization `description` is a plain-text group `{ de, en }` (not Lexical, not a plain string);
+  old string or `descriptionHtml` handling will break.
 - `members` is not public — do not expect it in `/api/organizations` responses.
 - The admin requires addresses to be picked through the geocoder so that `lat`/`lng` exist; API
   clients must send all three.
 - `event.type` is required; the API default is `event`, but clients should send it explicitly.
+- `class` events are hidden from the Events admin list/pickers, but they remain normal `events`
+  rows and are returned by `/api/occurrences` (as all-day occurrences when no times are set).
 - Lower-role admin users see only their own organizations and events; public API results are
   unaffected.

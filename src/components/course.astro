@@ -1,0 +1,197 @@
+---
+/**
+ * One row of the weekly Courses view: school, location, website, note, beginner
+ * tag and dance styles from the CMS course plan. Its classes are all-day events
+ * without custom title, so neither is shown.
+ */
+import type { Locale } from "../i18n";
+import { FLAG_LABELS } from "../lib/filters";
+import { danceKey, type OccurrenceView } from "../lib/occurrences";
+import { shortAddress } from "../lib/location";
+import { websiteLabel } from "../lib/website";
+
+interface Props {
+  occurrence: OccurrenceView;
+}
+const { occurrence } = Astro.props;
+const locale = Astro.params.locale as Locale; // validated in src/middleware.ts
+
+const { event } = occurrence;
+const schools = event.organizers.filter((organizer) => organizer.name);
+const venueText = [event.location?.name, shortAddress(event.location)]
+  .filter(Boolean)
+  .join(", ");
+---
+
+<article class="course-item">
+  <h3 class="course-school">
+    {
+      schools.length > 0
+        ? schools.map((school, index) => (
+            <>
+              {index > 0 && " · "}
+              {school.slug ? (
+                <a href={`/${locale}/organizations#${school.slug}`}>{school.name}</a>
+              ) : (
+                school.name
+              )}
+            </>
+          ))
+        : event.title
+    }
+  </h3>
+  {venueText && <p class="course-location">{venueText}</p>}
+  {
+    schools.map(
+      ({ website }) =>
+        website && (
+          <p class="course-website">
+            <a href={website} target="_blank" rel="noopener noreferrer">
+              <span class="course-website__arrow" aria-hidden="true">→</span>
+              <span class="course-website__text">{websiteLabel(website)}</span>
+            </a>
+          </p>
+        ),
+    )
+  }
+  {
+    event.description && (
+      <p class="course-note"><span class="course-note__icon" aria-hidden="true">⚠</span>{event.description}</p>
+    )
+  }
+  {
+    (event.beginner || event.danceStyles.length > 0) && (
+      <div class="course-tags">
+        {event.beginner && <span class="listing-tag">{FLAG_LABELS.beginner[locale]}</span>}
+        {event.danceStyles.map((style) => (
+          <a href={`/${locale}/swing#${danceKey(style)}`} class="listing-tag">
+            {style.shortName ?? style.name}
+          </a>
+        ))}
+      </div>
+    )
+  }
+</article>
+
+<style>
+  /* Spacing and type sizes match the social/event entries in event.astro. */
+  .course-item {
+    padding: 0.875rem 0 1.25rem;
+    border-bottom: 1px dashed var(--rule-color);
+  }
+
+  .course-school {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-row);
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.01em;
+    color: var(--text-main);
+  }
+
+  .course-school a {
+    color: inherit;
+    text-decoration: none;
+    transition: color 0.18s ease;
+  }
+
+  @media (hover: hover) {
+    .course-school a:hover {
+      color: var(--accent);
+    }
+  }
+
+  .course-location {
+    margin: 0.25rem 0 0;
+    font-size: var(--fs-h3);
+    line-height: 1.25;
+    color: var(--text-main);
+  }
+
+  .course-website {
+    margin: 0.25rem 0 0;
+    font-size: var(--fs-body);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .course-website a {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    color: var(--text-main);
+    text-decoration: none;
+  }
+
+  .course-website__arrow {
+    color: var(--accent);
+  }
+
+  .course-website__text {
+    font-style: italic;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  @media (hover: hover) {
+    .course-website a:hover .course-website__text {
+      color: var(--accent);
+    }
+  }
+
+  .course-note {
+    margin: 0.3125rem 0 0;
+    font-size: var(--fs-small);
+    font-weight: 600;
+    line-height: 1.24;
+    color: var(--accent);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .course-note__icon {
+    margin-right: 0.3rem;
+  }
+
+  .course-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.625rem;
+    margin-top: 0.4375rem;
+  }
+
+  @media (max-width: 1023px) {
+    .course-item {
+      padding: 1.1875rem 0;
+    }
+
+    .course-location {
+      margin-top: 0.125rem;
+    }
+
+    .course-tags {
+      margin-top: 0.5rem;
+    }
+  }
+
+  /* First & last visible entry inside a weekday group */
+  :global(.listing-entry:first-child) .course-item,
+  :global(.listing-entry.is-first-visible) .course-item {
+    padding-top: 0;
+  }
+
+  :global(.listing-entry:last-child) .course-item,
+  :global(.listing-entry.is-last-visible) .course-item {
+    border-bottom: none;
+    padding-bottom: 4.0625rem;
+  }
+
+  @media (max-width: 1023px) {
+    :global(.listing-entry:last-child) .course-item,
+    :global(.listing-entry.is-last-visible) .course-item {
+      padding-bottom: 3.4375rem;
+    }
+  }
+</style>

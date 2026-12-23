@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { matchesFilters } from '../../src/lib/filters';
 import type { OccurrencesResponse } from '../../cms/src/lib/occurrences/types';
 
 /**
@@ -63,6 +64,35 @@ test('deep link opens the tab without animation', async ({ page }) => {
   await expect(page.locator('#tab-classes')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('courses are listed once per weekday with school, dance styles and note', async ({ page }) => {
+  const { occurrences, events } = await upcoming(30);
+  const ids = [...new Set(occurrences.map((o) => String(o.eventId)))].filter(
+    (id) => events[id].type === 'class',
+  );
+  test.skip(ids.length === 0, 'no classes in the CMS');
+
+  await page.goto('/de#classes');
+  for (const item of await page.locator('#content-classes .responsive-item').all()) {
+    await expect(item).toHaveClass(/open/);
+  }
+  for (const id of ids) {
+    const event = events[id];
+    const entry = page.locator(`#content-classes [data-event-id="${id}"]`).first();
+    await expect(entry.locator('.course-school')).toContainText(event.organizers[0].name!);
+    await expect(entry.locator('.listing-tag')).toHaveCount(
+      event.danceStyles.length + (event.beginner ? 1 : 0),
+    );
+    const websites = event.organizers.filter((o) => o.website);
+    await expect(entry.locator('.course-website a')).toHaveCount(websites.length);
+    await expect(entry.locator('.course-note')).toHaveCount(event.description ? 1 : 0);
+    if (event.description) await expect(entry.locator('.course-note')).toBeVisible();
+  }
+
+  const header = page.locator('#content-classes .responsive-item-header').first();
+  await header.click();
+  await expect(header).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('calendar shows the active tab type and closes back to the list', async ({ page }) => {
   await page.goto('/de');
   await page.click('[data-calendar-toggle]');
@@ -92,7 +122,41 @@ test('calendar shows the active tab type and closes back to the list', async ({ 
   expect(await visiblePanels(page)).toEqual(['classes']);
 });
 
-test('dance filters narrow list and calendar', async ({ page }) => {
+test('every tab has its own filters', async ({ page }) => {
+  await page.goto('/de');
+  await page.click('[data-filter-toggle]');
+  const visibleKeys = () =>
+    page
+      .locator('.filter-panel [data-filter]:visible')
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.filter!));
+
+  expect(await visibleKeys()).toEqual(['tempo:slow', 'tempo:fast', 'live']);
+  await page.click('[data-filter="live"]');
+  await expect(page.locator('[data-filter-badge]')).toHaveText('1');
+
+  await page.click('#tab-events');
+  const eventKeys = await visibleKeys();
+  expect(eventKeys[0]).toBe('festival');
+  expect(eventKeys.slice(1).every((key) => key.startsWith('dance:'))).toBe(true);
+  await expect(page.locator('[data-filter-badge]')).toBeHidden();
+
+  await page.click('#tab-classes');
+  expect((await visibleKeys())[0]).toBe('beginner');
+
+  // The selection of a tab is kept while visiting others.
+  await page.click('#tab-socials');
+  await expect(page.locator('[data-filter="live"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('filters: same group widens, different groups narrow', () => {
+  const selected = new Set(['dance:lindy', 'dance:balboa', 'beginner']);
+  expect(matchesFilters(['dance:lindy', 'beginner'], selected)).toBe(true);
+  expect(matchesFilters(['dance:lindy'], selected)).toBe(false);
+  expect(matchesFilters(['dance:blues', 'beginner'], selected)).toBe(false);
+  expect(matchesFilters([], new Set())).toBe(true);
+});
+
+test('filters narrow the list and can be reset', async ({ page }) => {
   await page.goto('/de');
   await page.click('[data-filter-toggle]');
   const tag = page.locator('.filter-panel [data-filter]').first();

@@ -1,6 +1,6 @@
 /**
  * Shapes occurrences into what the homepage renders: list panels per tab, the
- * calendar dataset and the dance-style filters. Pure; no fetching, no DOM.
+ * calendar dataset and the filters of each tab. Pure; no fetching, no DOM.
  */
 import type { CalendarEntry, CalendarEventDetail } from '../components/calendar.astro';
 import type { Locale } from '../i18n';
@@ -16,14 +16,20 @@ import {
   type OccurrenceView,
   type Weekday,
 } from './occurrences';
+import {
+  eventFilterKeys,
+  eventFlags,
+  FLAG_LABELS,
+  tabFilters,
+  type FilterOption,
+} from './filters';
 import { TAB_TYPES, TABS, type Tab } from './tabs';
 import { venueLine } from './location';
 
 export interface ListEntry {
   occurrence: OccurrenceView;
-  /** Comma-separated dance keys for client-side filtering. */
+  /** Comma-separated filter keys (see `eventFilterKeys`). */
   tags: string;
-  hideDate: boolean;
   /** Beyond the tab's horizon; only listed while this event is focused (`?event=`). */
   focusOnly: boolean;
 }
@@ -56,7 +62,7 @@ export interface Homepage {
     entries: CalendarEntry[];
     events: Record<string, CalendarEventDetail>;
   };
-  danceFilters: { slug: string; name: string }[];
+  filters: Record<Tab, FilterOption[]>;
   /** `?event=` was given but that event has no upcoming dates. */
   focusMissing: boolean;
 }
@@ -87,7 +93,16 @@ const dateGroupTitle = (date: string) => {
   return `${groupDate.format(value)} ${groupWeekday.format(value)}`;
 };
 
-const tagsFor = (occurrence: OccurrenceView) => danceKeys(occurrence.event).join(',');
+const tagsFor = (occurrence: OccurrenceView) =>
+  eventFilterKeys(occurrence.event, danceKeys(occurrence.event)).join(',');
+const organizerNames = ({ event }: OccurrenceView) =>
+  event.organizers
+    .map((organizer) => organizer.name)
+    .filter(Boolean)
+    .join(' · ');
+/** Courses are listed by school; their stored title only repeats the dance styles. */
+const displayTitle = (occurrence: OccurrenceView) =>
+  (occurrence.event.type === 'class' && organizerNames(occurrence)) || occurrence.event.title;
 const byStart = (a: OccurrenceView, b: OccurrenceView) => a.start.localeCompare(b.start);
 
 /**
@@ -119,7 +134,6 @@ function dateGroups(
         entries: items.sort(byStart).map((occurrence) => ({
           occurrence,
           tags: tagsFor(occurrence),
-          hideDate: true,
           focusOnly: occurrence.date > horizon,
         })),
       };
@@ -128,13 +142,12 @@ function dateGroups(
 
 /**
  * Classes: a weekly schedule, one entry per class and weekday using the next
- * upcoming session, so recurring classes do not repeat every week. Today's
- * weekday is open (or the first weekday when nothing is on today).
+ * upcoming session, so recurring classes do not repeat every week. Only
+ * weekdays with classes are listed, all of them open.
  */
 function weekdayGroups(
   occurrences: OccurrenceView[],
   locale: Locale,
-  now: Date,
   horizon: string,
 ): ListGroup[] {
   const byWeekday = new Map<Weekday, OccurrenceView[]>();
@@ -149,34 +162,32 @@ function weekdayGroups(
     else byWeekday.set(weekday, [occurrence]);
   }
 
-  const today = berlinWeekday(now.toISOString());
-  const weekdays = WEEKDAYS.filter((weekday) => byWeekday.has(weekday));
-  const openWeekday = byWeekday.has(today) ? today : weekdays[0];
-
-  return weekdays.map((weekday) => ({
+  return WEEKDAYS.filter((weekday) => byWeekday.has(weekday)).map((weekday) => ({
     id: weekday,
     title: WEEKDAY_LABELS[weekday][locale],
-    isOpen: weekday === openWeekday,
+    isOpen: true,
     entries: byWeekday
       .get(weekday)!
-      .sort(byStart)
+      .sort((a, b) => displayTitle(a).localeCompare(displayTitle(b), locale))
       .map((occurrence) => ({
         occurrence,
         tags: tagsFor(occurrence),
-        // The weekly view hides dates unless the next session differs from
-        // the regular one (cancelled or annotated): then the date matters.
-        hideDate: !(occurrence.cancelled || occurrence.note),
         focusOnly: occurrence.date > horizon,
       })),
   }));
 }
 
-function calendarData(occurrences: OccurrenceView[], min: string, max: string): Homepage['calendar'] {
+function calendarData(
+  occurrences: OccurrenceView[],
+  min: string,
+  max: string,
+  locale: Locale,
+): Homepage['calendar'] {
   const entries: CalendarEntry[] = occurrences.map((occurrence) => ({
     date: occurrence.date,
     time: occurrence.allDay ? '' : formatTime(occurrence.start),
     timeRange: timeRange(occurrence) ?? '',
-    title: occurrence.event.title,
+    title: displayTitle(occurrence),
     type: occurrence.event.type,
     eventId: String(occurrence.eventId),
     tags: tagsFor(occurrence),
@@ -186,21 +197,26 @@ function calendarData(occurrences: OccurrenceView[], min: string, max: string): 
 
   // Details are stored once per event, not repeated for every occurrence.
   const events: Record<string, CalendarEventDetail> = {};
-  for (const { eventId, event } of occurrences) {
+  for (const occurrence of occurrences) {
+    const { eventId, event } = occurrence;
     const key = String(eventId);
     if (events[key]) continue;
     events[key] = {
-      title: event.title,
+      title: displayTitle(occurrence),
       type: event.type,
-      descriptionHtml: event.descriptionHtml,
-      organizers: event.organizers
-        .map((organizer) => organizer.name)
-        .filter(Boolean)
-        .join(' · '),
+      description: event.description,
+      // Already the title of a class.
+      organizers: event.type === 'class' ? '' : organizerNames(occurrence),
       location: venueLine(event.location),
-      danceLabels: event.danceStyles
-        .map((style) => style.shortName ?? style.name ?? '')
-        .filter(Boolean),
+      websites:
+        event.type === 'class'
+          ? event.organizers.flatMap(({ website }) => (website ? [website] : []))
+          : [],
+      musicStyle: event.musicStyle,
+      tags: [
+        ...eventFlags(event).map((flag) => FLAG_LABELS[flag][locale]),
+        ...event.danceStyles.map((style) => style.shortName ?? style.name ?? ''),
+      ].filter(Boolean),
     };
   }
 
@@ -257,10 +273,9 @@ export function buildHomepage(
     calendarFrom: string;
     calendarTo: string;
     focusEventId?: string | null;
-    now?: Date;
   },
 ): Homepage {
-  const { locale, today, calendarFrom, calendarTo, focusEventId, now = new Date() } = options;
+  const { locale, today, calendarFrom, calendarTo, focusEventId } = options;
 
   const horizonOf = (type: EventType) => addDays(today, HORIZON_DAYS[type]);
   const upcoming = (type: EventType) => {
@@ -280,7 +295,7 @@ export function buildHomepage(
       tab,
       groups:
         tab === 'classes'
-          ? weekdayGroups(items, locale, now, horizon)
+          ? weekdayGroups(items, locale, horizon)
           : dateGroups(tab, items, today, TEXT.todayPrefix[locale], horizon),
       emptyText: TEXT[tab].empty[locale],
       noMatchText: TEXT[tab].noMatch[locale],
@@ -298,8 +313,17 @@ export function buildHomepage(
 
   return {
     panels,
-    calendar: calendarData(occurrences, calendarFrom, calendarTo),
-    danceFilters: danceFilters(occurrences),
+    calendar: calendarData(occurrences, calendarFrom, calendarTo, locale),
+    filters: Object.fromEntries(
+      TABS.map((tab) => [
+        tab,
+        tabFilters(
+          tab,
+          danceFilters(occurrences.filter(({ event }) => event.type === TAB_TYPES[tab])),
+          locale,
+        ),
+      ]),
+    ) as Homepage['filters'],
     focusMissing,
   };
 }
