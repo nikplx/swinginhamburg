@@ -1,12 +1,11 @@
 ---
 /**
  * One row of the weekly Courses view: school, location, website, note, beginner
- * tag and dance styles from the CMS course plan. Its classes are all-day events
+ * remark and dance styles from the CMS course plan. Its classes are all-day events
  * without custom title, so neither is shown.
  */
 import type { Locale } from "../i18n";
-import { FLAG_LABELS } from "../lib/filters";
-import { danceKey, type OccurrenceView } from "../lib/occurrences";
+import type { OccurrenceView } from "../lib/occurrences";
 import { shortAddress } from "../lib/location";
 import { websiteLabel } from "../lib/website";
 
@@ -40,6 +39,13 @@ const venueText = [event.location?.name, shortAddress(event.location)]
         : event.title
     }
   </h3>
+  {
+    event.beginner && (
+      <p class="course-beginner">
+        {locale === "en" ? "Suitable for beginners" : "Für Anfänger:innen geeignet"}
+      </p>
+    )
+  }
   {venueText && <p class="course-location">{venueText}</p>}
   {
     schools.map(
@@ -60,13 +66,10 @@ const venueText = [event.location?.name, shortAddress(event.location)]
     )
   }
   {
-    (event.beginner || event.danceStyles.length > 0) && (
+    event.danceStyles.length > 0 && (
       <div class="course-tags">
-        {event.beginner && <span class="listing-tag">{FLAG_LABELS.beginner[locale]}</span>}
         {event.danceStyles.map((style) => (
-          <a href={`/${locale}/swing#${danceKey(style)}`} class="listing-tag">
-            {style.shortName ?? style.name}
-          </a>
+          <span class="listing-tag">{style.shortName ?? style.name}</span>
         ))}
       </div>
     )
@@ -100,6 +103,15 @@ const venueText = [event.location?.name, shortAddress(event.location)]
     .course-school a:hover {
       color: var(--accent);
     }
+  }
+
+  /* Plain accent text, so it does not read as one of the dance tags. */
+  .course-beginner {
+    margin: 0.125rem 0 0;
+    font-size: var(--fs-small);
+    font-weight: 600;
+    line-height: 1.24;
+    color: var(--accent);
   }
 
   .course-location {

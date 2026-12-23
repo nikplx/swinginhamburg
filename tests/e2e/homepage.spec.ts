@@ -79,9 +79,8 @@ test('courses are listed once per weekday with school, dance styles and note', a
     const event = events[id];
     const entry = page.locator(`#content-classes [data-event-id="${id}"]`).first();
     await expect(entry.locator('.course-school')).toContainText(event.organizers[0].name!);
-    await expect(entry.locator('.listing-tag')).toHaveCount(
-      event.danceStyles.length + (event.beginner ? 1 : 0),
-    );
+    await expect(entry.locator('.listing-tag')).toHaveCount(event.danceStyles.length);
+    await expect(entry.locator('.course-beginner')).toHaveCount(event.beginner ? 1 : 0);
     const websites = event.organizers.filter((o) => o.website);
     await expect(entry.locator('.course-website a')).toHaveCount(websites.length);
     await expect(entry.locator('.course-note')).toHaveCount(event.description ? 1 : 0);
@@ -105,8 +104,8 @@ test('calendar shows the active tab type and closes back to the list', async ({ 
     new Set((await page.locator('.calendar-pill__title').allTextContents()).map((t) => typeByTitle.get(t)));
 
   expect([...(await pillTypes())].every((type) => type === 'social')).toBe(true);
-  await page.click('#tab-classes');
-  expect([...(await pillTypes())].every((type) => type === 'class')).toBe(true);
+  await page.click('#tab-events');
+  expect([...(await pillTypes())].every((type) => type === 'event')).toBe(true);
 
   const pill = page.locator('.calendar-pill').first();
   if (await pill.count()) {
@@ -119,7 +118,19 @@ test('calendar shows the active tab type and closes back to the list', async ({ 
 
   await page.click('[data-calendar-toggle]');
   await expect(page.locator('#calendar-view')).toBeHidden();
+  expect(await visiblePanels(page)).toEqual(['events']);
+});
+
+test('classes have no calendar', async ({ page }) => {
+  await page.goto('/de');
+  await page.click('[data-calendar-toggle]');
+  await page.click('#tab-classes');
+  await expect(page.locator('[data-calendar-toggle]')).toBeHidden();
+  await expect(page.locator('#calendar-view')).toBeHidden();
   expect(await visiblePanels(page)).toEqual(['classes']);
+
+  await page.click('#tab-socials');
+  await expect(page.locator('[data-calendar-toggle]')).toBeVisible();
 });
 
 test('every tab has its own filters', async ({ page }) => {
@@ -130,14 +141,12 @@ test('every tab has its own filters', async ({ page }) => {
       .locator('.filter-panel [data-filter]:visible')
       .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.filter!));
 
-  expect(await visibleKeys()).toEqual(['tempo:slow', 'tempo:fast', 'live']);
+  expect(await visibleKeys()).toEqual(['tempo:slow', 'tempo:mid', 'tempo:fast', 'live']);
   await page.click('[data-filter="live"]');
   await expect(page.locator('[data-filter-badge]')).toHaveText('1');
 
   await page.click('#tab-events');
-  const eventKeys = await visibleKeys();
-  expect(eventKeys[0]).toBe('festival');
-  expect(eventKeys.slice(1).every((key) => key.startsWith('dance:'))).toBe(true);
+  expect(await visibleKeys()).toEqual(['category:festival', 'category:workshop', 'category:other']);
   await expect(page.locator('[data-filter-badge]')).toBeHidden();
 
   await page.click('#tab-classes');

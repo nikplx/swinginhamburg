@@ -24,10 +24,8 @@ export interface CalendarEventDetail {
   description: string;
   organizers: string;
   location: string;
-  /** Websites of the schools; classes only. */
-  websites: string[];
   musicStyle: (typeof TEMPOS)[number] | null;
-  /** Live music, festival, beginners and dance styles. */
+  /** Live music and event category. */
   tags: string[];
 }
 
@@ -162,7 +160,6 @@ const data = toJsonScript({ min, max, entries, events });
   import type { CalendarEntry, CalendarEventDetail } from "./calendar.astro";
   import { TAB_TYPES } from "../lib/tabs";
   import { matchesFilters } from "../lib/filters";
-  import { websiteLabel } from "../lib/website";
   import { getState, setState, subscribe } from "../scripts/homeState";
 
   const calendarView = document.getElementById("calendar-view") as HTMLElement | null;
@@ -226,7 +223,6 @@ const data = toJsonScript({ min, max, entries, events });
     const typeLabels: Record<string, { de: string; en: string }> = {
       social: { de: "Social", en: "Social" },
       event: { de: "Event", en: "Event" },
-      class: { de: "Kurs", en: "Class" },
     };
 
     const todayKey = new Intl.DateTimeFormat("en-CA", {
@@ -351,17 +347,6 @@ const data = toJsonScript({ min, max, entries, events });
         org.className = "calendar-modal__organizer";
         org.textContent = detail.organizers;
         container.append(org);
-      }
-      for (const website of detail?.websites ?? []) {
-        const line = document.createElement("p");
-        line.className = "calendar-modal__website";
-        const link = document.createElement("a");
-        link.href = website;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = websiteLabel(website);
-        line.append(link);
-        container.append(line);
       }
       return container;
     };
@@ -1194,33 +1179,6 @@ const data = toJsonScript({ min, max, entries, events });
   .calendar-modal__organizer {
     margin: 10px 0 0;
     font-weight: 600;
-  }
-
-  .calendar-modal__website {
-    margin: 0;
-    font-weight: 600;
-  }
-
-  .calendar-modal__desc + .calendar-modal__website {
-    margin-top: 10px;
-  }
-
-  .calendar-modal__website::before {
-    content: "→" / "";
-    margin-right: 0.375rem;
-    color: var(--accent);
-  }
-
-  .calendar-modal__website a {
-    color: inherit;
-    font-style: italic;
-    text-underline-offset: 2px;
-  }
-
-  @media (hover: hover) {
-    .calendar-modal__website a:hover {
-      color: var(--accent);
-    }
   }
 
   /* Cancelled entries in modal */

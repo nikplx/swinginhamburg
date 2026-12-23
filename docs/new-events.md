@@ -39,12 +39,12 @@ The public content endpoints are still plain Payload REST (`/api/...`). For cale
 | `type` | select | `social` \| `event` \| `class`; default `event` |
 | `description` | group | plain text in both languages: `{ de, en }`, two required textareas (max. 2000 characters each); not localized, so no locale switch is needed |
 | `organizers` | relationship → `organizations` | required, `hasMany` (co-hosted events) |
-| `danceStyles` | relationship → `dances` | `hasMany`; required for `class`, not available for `social` |
-| `musicStyle` | select | socials only: `slow` \| `mid` \| `fast`, default `mid`, empty on older socials; edited as a slider |
+| `danceStyles` | relationship → `dances` | `hasMany`; classes only, required there |
+| `musicStyle` | select | socials only: `slow` \| `mid` \| `fast`, default `mid` (shown as "Medium"), empty on older socials; edited as a slider |
 | `liveMusic` | checkbox | socials only |
-| `festival` | checkbox | events only |
+| `category` | select | events only: `festival` \| `workshop` \| `other`, default `other` |
 | `beginner` | checkbox | classes only; replaces the former `level` |
-| `location` | group | `name`, `street`, `houseNumber`, `postcode`, `district` (Stadtteil), `city`, `lat`, `lng`, `directionsNote`, plus `address` (one line, derived on save from the parts: "Schulterblatt 73, 20357 Hamburg"). Filled by the address search; parts stay editable. Any address requires coordinates |
+| `location` | group | `name`, `street`, `houseNumber`, `postcode`, `district` (Stadtteil), `city`, `lat`, `lng`, `directionsNote`, plus `address` (one line, derived on save from the parts: "Schulterblatt 73, 20357 Hamburg"). Only the address search sets the parts; editors see them as one line. Any address requires coordinates |
 | `schedule` | blocks | always an **array** (max 1 row), see §2.2 |
 | `exceptions` | json | per-date overrides, see §2.3 |
 | `firstDate` / `lastDate` | date | derived; `lastDate` is `null` for open-ended series |
@@ -58,8 +58,8 @@ API example:
   "title": "Wednesday Social",
   "type": "social",
   "organizers": [{ "id": 3, "name": "Swing in Hamburg", "slug": "swing-in-hamburg" }],
-  "danceStyles": [{ "id": 1, "name": "Lindy Hop", "shortName": "Lindy", "slug": "lindy-hop" }],
-  "musicStyle": null, "liveMusic": false, "festival": false, "beginner": true,
+  "danceStyles": [],
+  "musicStyle": "mid", "liveMusic": true, "category": null, "beginner": false,
   "description": { "de": "…", "en": "…" },
   "location": { "name": "Café", "address": "Straße 1, 20095 Hamburg", "lat": 53.55, "lng": 10.0, "directionsNote": null },
   "schedule": [ { "blockType": "recurring", "frequency": "weekly", "interval": 1, "weekdays": ["WE"], "startDate": "2026-11-18", "startTime": "20:00", "endTime": "23:00", "endMode": "never" } ],
@@ -107,9 +107,9 @@ The expander applies these overrides; the occurrences endpoint already returns t
 | `slug` | text | unique; used for links and filters |
 | `kind` | select | `school`, `association`, `individual`, `other` |
 | `description` | group | plain text in both languages: `{ de, en }`, two required textareas (max. 2000 characters each); not localized, so no locale switch is needed (**was localized Lexical rich text**) |
-| `links` | array | `{ label, url }` |
+| `links` | array | `{ label, url }`; only http(s) and mailto URLs are accepted, `https://` is added if missing |
 | `defaultLocation` | group | same shape as event location; used to prefill new events |
-| `members` | relationship → `users` | **not exposed publicly** (restricted read); grants description editing |
+| `members` | relationship → `users` | **not exposed publicly** (restricted read); grants editing of description, links and default location |
 
 ### 2.5 `dances` (`/api/dances`)
 
@@ -135,7 +135,7 @@ All content fields are localized.
 | `to` | `from + 60 days` | `YYYY-MM-DD`; must be `>= from` (otherwise `400`) |
 | `locale` | `de` | `de` or `en`; affects localized relationship fields |
 | `type` | – | `social` \| `event` \| `class` |
-| `danceStyle` (`danceStyleId`) | – | slug or numeric ID; also keeps events **without** a dance style |
+| `danceStyle` (`danceStyleId`) | – | slug or numeric ID; only narrows classes; socials and events have no dance style and are kept |
 | `organization` (`organizationId`) | – | slug or numeric ID |
 
 ### Response
@@ -153,11 +153,11 @@ frontend imports them directly).
       "type": "social",
       "musicStyle": "mid",
       "liveMusic": true,
-      "festival": false,
+      "category": null,
       "beginner": false,
       "description": "Plain-text description in the requested locale (line breaks preserved).",
       "organizers": [{ "id": 3, "name": "Swing in Hamburg", "slug": "swing-in-hamburg" }],
-      "danceStyles": [{ "id": 1, "name": "Lindy Hop", "shortName": "Lindy", "slug": "lindy-hop" }],
+      "danceStyles": [],
       "location": {
         "name": "Haus73", "street": "Schulterblatt", "houseNumber": "73", "postcode": "20357",
         "district": "Sternschanze", "city": "Hamburg", "address": "Schulterblatt 73, 20357 Hamburg",
@@ -210,13 +210,12 @@ caches responses for 60 s, serves stale data if the CMS fails and otherwise retu
 Each metadata field belongs to one event type. The CMS empties the others on save
 (`clearForeignMetadata` in `cms/src/hooks/events/prepare.ts`), and `/api/occurrences` always returns
 them as `null` / `false` / `[]`. Homepage filters follow the active tab (`src/lib/filters.ts`):
-socials by slow/fast music (not `mid`, the default) and live music, events by festival and dance style, classes by beginner and
-dance style. Options of one group widen the result, different groups narrow it.
+socials by music tempo and live music, events by category, classes by beginner and dance style. Options of one group widen the result, different groups narrow it.
 The map offers the same filters for its selected offer; with filters active it only shows schools
 that have a matching class.
 
 `organizers[].website` is the first entry of the organization's `links` (http/https only, else
-`null`); classes show it in the list and in the calendar dialog.
+`null`); classes show it in the list.
 
 New events start with sensible defaults: the organizer is the user's organization if they are linked
 to exactly one, and the location is the organizer's `defaultLocation` while there is exactly one
@@ -262,7 +261,7 @@ Roles: `admin`, `writer`, `school`, `guest`.
 | anonymous | read all (public fields) | read **published** only; no writes | media/dances/globals public read |
 | admin | full CRUD | full CRUD | users full; everything else full |
 | writer | full CRUD | full CRUD | users read-only; everything else full |
-| school / guest | read all; update **description** of their own | read/update/delete **only events of their organizations** (drafts included) | hidden from admin nav; dances read-only |
+| school / guest | read all; update **description, links and default location** of their own | read/update/delete **only events of their organizations** (drafts included) | hidden from admin nav; dances read-only |
 
 Additional rules:
 
@@ -271,6 +270,9 @@ Additional rules:
 - Members cannot reassign an event to another organization, and cannot create events without an
   organizer or for organizations they do not belong to (also enforced for drafts).
 - Co-hosted events (an organizer the member is not linked to) can only be deleted by writers.
+- **API**: only admins can have an API key (`Authorization: users API-Key <key>`); login tokens are
+  accepted as the browser cookie of the admin panel only, not as `Authorization` header. The "API"
+  tab is shown to admins only.
 
 ---
 
@@ -282,12 +284,13 @@ Additional rules:
   Pausing a date range marks all occurrences in it as cancelled.
 - **Address search** (events and organizations): type an address, press Enter, pick a result.
   Street, house number, postcode, district, city and coordinates are filled automatically (and the
-  venue name, if empty and the result is a named place). The parts can be corrected by hand; the
-  one-line address is rebuilt on save. An address without coordinates is rejected on save.
+  venue name, if empty and the result is a named place). Editors see the result as one line;
+  to correct it, search again. An address without coordinates is rejected on save.
 - **Existing addresses** saved before the parts existed are converted with
   `npm run backfill:addresses` in `cms/` (`--dry-run` first); see the script header.
 - **Organization members**: Organizations → “Zugeordnete Benutzer”. Linked users see only their
-  organizations/events and can edit the organization description.
+  organizations/events and can edit the organization's description, links and default
+  location.
 - **Event types** limited to Social / Event / Class, default **Event** (workshops are entered as
   events). In the Events collection only **Social** and **Event** are selectable; `class` events
   are managed through the Courses view and hidden from the Events list and internal event pickers.
@@ -352,6 +355,10 @@ Applied in order (CMS `src/migrations`):
 10. `20261223_110254_event_type_metadata` — adds `musicStyle`, `liveMusic`, `festival` and `beginner`.
 11. `20261223_110603_drop_event_level` — turns the level `beginner` into the tick box and drops `level`.
 12. `20261223_111348_music_style_default` — new socials default to music style `mid`; existing rows are unchanged.
+13. `20261223_130106_event_category` — adds `category` (default `other`).
+14. `20261223_130108_drop_event_festival` — turns the festival tick box into the category, empties the
+    category of socials and classes and drops `festival`.
+15. `20261223_140000_revoke_non_admin_api_keys` — removes the API keys of everyone but admins.
 
 Do not squash these: the live database has already run the earlier ones. The CMS runs pending
 migrations itself on production startup (`prodMigrations`).
@@ -379,7 +386,8 @@ neither side reads the other's old format.
 The homepage makes one occurrences request (the calendar's 12 months) and derives the lists from
 it: socials 14 days, events 30 days, classes 90 days (one entry per class and weekday,
 titled by school, with the course plan note always visible; times, level and title are not shown).
-The calendar also titles classes by school. Map popups
+The beginner flag of a class is a remark in the accent colour, not a tag. The calendar only covers
+socials and events; classes have no calendar view. Map popups
 link to `/?event=<id>`, which narrows the list to that event and includes its dates even beyond the
 tab's horizon.
 
