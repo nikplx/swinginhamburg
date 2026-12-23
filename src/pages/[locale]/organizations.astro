@@ -46,7 +46,11 @@ const { docs: organizations } = await payload.find({
   {
     organizations.length > 0 ? (
       <ResponsiveList anchor variant="dashed-top">
-        {organizations.map((organization) => (
+        {organizations.map((organization) => {
+          const description =
+            organization.description?.[locale] ||
+            organization.description?.[locale === "en" ? "de" : "en"];
+          return (
           <ResponsiveListItem
             title={organization.name}
             id={organization.slug}
@@ -54,7 +58,9 @@ const { docs: organizations } = await payload.find({
             size="row"
             indicator="plus">
             <div class="organization-body">
-              <RichText html={organization.descriptionHtml} />
+              {description && (
+                <p class="organization-description">{description}</p>
+              )}
               {organization.links && organization.links.length > 0 && (
                 <p class="organization-link-row">
                   {organization.links.map((link) => (
@@ -76,7 +82,8 @@ const { docs: organizations } = await payload.find({
               )}
             </div>
           </ResponsiveListItem>
-        ))}
+          );
+        })}
       </ResponsiveList>
     ) : (
       <p>{t("Noch keine Organisationen eingetragen.", "No organizations yet.")}</p>
@@ -136,6 +143,11 @@ const { docs: organizations } = await payload.find({
   .organization-body {
     font-size: var(--fs-body);
     line-height: 1.33;
+  }
+
+  .organization-description {
+    margin: 0;
+    white-space: pre-line;
   }
 
   .organization-link-row {

@@ -2,8 +2,9 @@
 /**
  * The three list panels (socials / events / classes). Renders the groups
  * built by `buildHomepage` and, on the client, follows the shared homepage
- * state: active tab, list vs. calendar view, dance filters and `?event=`.
+ * state: active tab, list vs. calendar view, the tab's filters and `?event=`.
  */
+import CourseC from "../course.astro";
 import EventC from "../event.astro";
 import ResponsiveList from "../responsiveList.astro";
 import ResponsiveListItem from "../responsiveListItem.astro";
@@ -71,7 +72,11 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
                         data-tags={entry.tags}
                         data-focus-only={entry.focusOnly ? "" : undefined}
                         hidden={entry.focusOnly}>
-                        <EventC occurrence={entry.occurrence} hideDate={entry.hideDate} />
+                        {panel.tab === "classes" ? (
+                          <CourseC occurrence={entry.occurrence} />
+                        ) : (
+                          <EventC occurrence={entry.occurrence} />
+                        )}
                       </div>
                     ))}
                   </div>
@@ -96,8 +101,9 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
 
 <script>
   import { setAccordionOpen } from "../../scripts/accordion";
+  import { matchesFilters } from "../../lib/filters";
+  import { isTab } from "../../lib/tabs";
   import {
-    matchesFilters,
     setState,
     subscribe,
     type HomeState,
@@ -147,10 +153,12 @@ const t = (de: string, en: string) => (locale === "en" ? en : de);
 
   // --- Filtering ------------------------------------------------------------
 
-  function applyFilters({ filters, eventId }: HomeState) {
-    const narrowed = filters.size > 0 || eventId !== null;
-
+  function applyFilters({ filters: filtersByTab, eventId }: HomeState) {
     for (const panel of panels) {
+      const { tab } = panel.dataset;
+      if (!isTab(tab)) continue;
+      const filters = filtersByTab[tab];
+      const narrowed = filters.size > 0 || eventId !== null;
       let panelHasMatch = false;
 
       for (const group of panel.querySelectorAll<HTMLElement>("[data-group]")) {
