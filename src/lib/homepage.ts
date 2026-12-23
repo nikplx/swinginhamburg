@@ -142,7 +142,7 @@ function dateGroups(
 /**
  * Classes: a weekly schedule, one entry per class and weekday using the next
  * upcoming session, so recurring classes do not repeat every week. Only
- * weekdays with classes are listed, all of them open.
+ * weekdays with classes are listed, all of them collapsed.
  */
 function weekdayGroups(
   occurrences: OccurrenceView[],
@@ -164,7 +164,7 @@ function weekdayGroups(
   return WEEKDAYS.filter((weekday) => byWeekday.has(weekday)).map((weekday) => ({
     id: weekday,
     title: WEEKDAY_LABELS[weekday][locale],
-    isOpen: true,
+    isOpen: false,
     entries: byWeekday
       .get(weekday)!
       .sort((a, b) => courseTitle(a).localeCompare(courseTitle(b), locale))

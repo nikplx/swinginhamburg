@@ -73,6 +73,8 @@ test('courses are listed once per weekday with school, dance styles and note', a
 
   await page.goto('/de#classes');
   for (const item of await page.locator('#content-classes .responsive-item').all()) {
+    await expect(item).not.toHaveClass(/open/);
+    await item.locator('.responsive-item-header').click();
     await expect(item).toHaveClass(/open/);
   }
   for (const id of ids) {
