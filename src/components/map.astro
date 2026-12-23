@@ -1,6 +1,8 @@
 ---
 import "leaflet/dist/leaflet.css";
 import FilterIcon from "./icons/FilterIcon.astro";
+import RunnerIcon from "./icons/RunnerIcon.astro";
+import SnailIcon from "./icons/SnailIcon.astro";
 import type { Locale } from "../i18n";
 import {
   addDays,
@@ -11,13 +13,16 @@ import {
   todayInBerlin,
   type Weekday,
 } from "../lib/occurrences";
+import { eventFilterKeys, tabFilters, type FilterOption } from "../lib/filters";
 import { areaLabel, shortAddress } from "../lib/location";
+import { TAB_TYPES, type Tab } from "../lib/tabs";
 import { payload, toJsonScript } from "../utils";
 
 interface Props {
   locale: Locale;
 }
 const { locale } = Astro.props;
+const t = (de: string, en: string) => (locale === "en" ? en : de);
 
 const from = todayInBerlin();
 const [{ occurrences, unavailable }, schoolsResult] = await Promise.all([
@@ -47,14 +52,15 @@ export interface MapEvent {
   type: string;
   organizers: string;
   weekday: Weekday;
-  danceTags: string[];
+  /** See `eventFilterKeys`. */
+  filterKeys: string[];
 }
 
 export interface MapSchool {
   name: string;
   slug: string;
-  danceTags: string[];
-  weekdays: Weekday[];
+  /** The school's classes, wherever they take place. */
+  classes: { weekday: Weekday; filterKeys: string[] }[];
 }
 
 export interface MapLocation {
@@ -67,20 +73,22 @@ export interface MapLocation {
   schools: MapSchool[];
 }
 
-// Track dance styles & weekdays per school slug from their scheduled occurrences.
-const schoolMeta = new Map<string, { dances: Set<string>; weekdays: Set<Weekday> }>();
+const filterKeysOf = ({ event }: (typeof occurrences)[number]) =>
+  eventFilterKeys(event, danceKeys(event));
+
+// Classes per school slug, once per weekday.
+const schoolClasses = new Map<string, Map<string, MapSchool["classes"][number]>>();
 for (const occurrence of occurrences) {
-  const tags = danceKeys(occurrence.event);
+  if (occurrence.event.type !== "class") continue;
   const weekday = berlinWeekday(occurrence.start);
-  for (const org of occurrence.event.organizers) {
-    if (!org.slug) continue;
-    let entry = schoolMeta.get(org.slug);
-    if (!entry) {
-      entry = { dances: new Set(), weekdays: new Set() };
-      schoolMeta.set(org.slug, entry);
-    }
-    for (const tag of tags) entry.dances.add(tag);
-    entry.weekdays.add(weekday);
+  for (const { slug } of occurrence.event.organizers) {
+    if (!slug) continue;
+    const classes = schoolClasses.get(slug) ?? new Map();
+    schoolClasses.set(slug, classes);
+    classes.set(`${occurrence.eventId}|${weekday}`, {
+      weekday,
+      filterKeys: filterKeysOf(occurrence),
+    });
   }
 }
 
@@ -137,7 +145,7 @@ for (const occurrence of mappedOccurrences) {
       .filter(Boolean)
       .join(", "),
     weekday,
-    danceTags: danceKeys(event),
+    filterKeys: filterKeysOf(occurrence),
   });
 }
 
@@ -152,26 +160,47 @@ for (const school of schoolsResult.docs ?? []) {
   );
   if (venue.seenSchools.has(school.slug)) continue;
   venue.seenSchools.add(school.slug);
-  const meta = schoolMeta.get(school.slug);
   venue.schools.push({
     name: school.name,
     slug: school.slug,
-    danceTags: meta ? [...meta.dances] : [],
-    weekdays: meta ? [...meta.weekdays] : [],
+    classes: [...(schoolClasses.get(school.slug)?.values() ?? [])],
   });
 }
 
 const locations: MapLocation[] = [...venues.values()].map(
   ({ seen, seenSchools, ...venue }) => venue,
 );
-const danceFilters = collectDanceFilters(mappedOccurrences);
 
-// Exactly one is always selected; the first is the default.
-const offerButtons: { key: string; de: string; en: string }[] = [
-  { key: "socials", de: "Socials", en: "Socials" },
-  { key: "events", de: "Events", en: "Events" },
-  { key: "tanzschulen", de: "Tanzschulen", en: "Schools" },
-];
+// Exactly one is always selected; the first is the default. Each offer has the
+// filters of the matching homepage tab.
+const offers: {
+  key: string;
+  tab: Tab;
+  label: string;
+  heading: string;
+  filters: FilterOption[];
+}[] = [
+  { key: "socials", tab: "socials" as const, label: "Socials", heading: t("Nach Musik", "By Music") },
+  { key: "events", tab: "events" as const, label: "Events", heading: t("Nach Event", "By Event") },
+  {
+    key: "tanzschulen",
+    tab: "classes" as const,
+    label: t("Tanzschulen", "Schools"),
+    heading: t("Nach Kurs", "By Class"),
+  },
+].map((offer) => ({
+  ...offer,
+  filters: tabFilters(
+    offer.tab,
+    // Classes count even without coordinates: their school has its own marker.
+    collectDanceFilters(
+      (offer.tab === "classes" ? occurrences : mappedOccurrences).filter(
+        ({ event }) => event.type === TAB_TYPES[offer.tab],
+      ),
+    ),
+    locale,
+  ),
+}));
 
 const dayButtons: { key: Weekday; de: string; en: string }[] = [
   { key: "monday", de: "Mo", en: "Mon" },
@@ -242,13 +271,13 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
         <p class="filter-heading">{locale === "de" ? "Nach Angebot" : "By Category"}</p>
         <div class="filter-pill-row">
           {
-            offerButtons.map((offer, index) => (
+            offers.map((offer, index) => (
               <button
                 class:list={["listing-tag", "map-pill", { selected: index === 0 }]}
                 type="button"
                 aria-pressed={index === 0 ? "true" : "false"}
                 data-offer={offer.key}>
-                {offer[locale]}
+                {offer.label}
               </button>
             ))
           }
@@ -256,29 +285,31 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       </div>
 
       {
-        danceFilters.length > 0 && (
-          <div class="filter-section" data-dance-section hidden>
-            <p class="filter-heading">{locale === "de" ? "Nach Tanz" : "By Dance"}</p>
+        offers.map((offer, index) => (
+          <div class="filter-section" data-offer-filters={offer.key} hidden={index !== 0}>
+            <p class="filter-heading">{offer.heading}</p>
             <div class="filter-pill-row">
               <button
                 class="listing-tag map-pill selected"
                 type="button"
                 aria-pressed="true"
-                data-dance-all>
-                {locale === "de" ? "Alle" : "All"}
+                data-filter-all>
+                {t("Alle", "All")}
               </button>
-              {danceFilters.map((dance) => (
+              {offer.filters.map((option) => (
                 <button
                   class="listing-tag map-pill filter-tag"
                   type="button"
                   aria-pressed="false"
-                  data-filter={dance.slug}>
-                  {dance.name}
+                  data-filter={option.key}>
+                  {option.key === "tempo:slow" && <SnailIcon />}
+                  {option.key === "tempo:fast" && <RunnerIcon />}
+                  {option.label}
                 </button>
               ))}
             </div>
           </div>
-        )
+        ))
       }
 
       <div class="filter-section">
@@ -312,6 +343,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
 <script>
   import L from "leaflet";
+  import { matchesFilters } from "../lib/filters";
   import type { MapEvent, MapLocation, MapSchool } from "./map.astro";
 
   const mapWrapper = document.querySelector<HTMLElement>(".map-wrapper");
@@ -348,29 +380,27 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   };
   let offerFilter = "socials";
   let dayFilter = "all";
-  const danceFilters = new Set<string>();
+  /** Selected filter keys; every offer keeps its own. */
+  const filtersByOffer = Object.fromEntries(
+    Object.keys(OFFER_TYPES).map((offer) => [offer, new Set<string>()]),
+  );
+
+  const matchesSelection = (item: { weekday: string; filterKeys: string[] }) =>
+    (dayFilter === "all" || item.weekday === dayFilter) &&
+    matchesFilters(item.filterKeys, filtersByOffer[offerFilter]);
 
   const matchingEvents = (location: MapLocation) =>
     location.events.filter(
-      (event) =>
-        event.type === OFFER_TYPES[offerFilter] &&
-        (dayFilter === "all" || event.weekday === dayFilter) &&
-        (danceFilters.size === 0 || event.danceTags.some((tag) => danceFilters.has(tag))),
+      (event) => event.type === OFFER_TYPES[offerFilter] && matchesSelection(event),
     );
 
+  /** All schools, or with active filters those that have a matching class. */
   const matchingSchools = (location: MapLocation): MapSchool[] => {
     if (offerFilter !== "tanzschulen") return [];
-    return (location.schools ?? []).filter((school) => {
-      const dayOk =
-        dayFilter === "all" ||
-        school.weekdays.length === 0 ||
-        school.weekdays.includes(dayFilter as MapEvent["weekday"]);
-      const danceOk =
-        danceFilters.size === 0 ||
-        school.danceTags.length === 0 ||
-        school.danceTags.some((tag) => danceFilters.has(tag));
-      return dayOk && danceOk;
-    });
+    const narrowed = dayFilter !== "all" || filtersByOffer[offerFilter].size > 0;
+    return location.schools.filter(
+      (school) => !narrowed || school.classes.some(matchesSelection),
+    );
   };
 
   // --- Popups -------------------------------------------------------------------
@@ -474,7 +504,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
 
   const updateFilterBadges = () => {
     // One offer is always selected, so it does not count as a filter.
-    const count = (dayFilter !== "all" ? 1 : 0) + danceFilters.size;
+    const count = (dayFilter !== "all" ? 1 : 0) + filtersByOffer[offerFilter].size;
     drawerToggle?.classList.toggle("has-active-filters", count > 0);
     expandDesktopBtn?.classList.toggle("has-active-filters", count > 0);
     if (mobileCountEl) {
@@ -511,7 +541,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   );
   expandDesktopBtn?.addEventListener("click", () => setDesktopCollapsed(false));
 
-  const danceSection = document.querySelector<HTMLElement>("[data-dance-section]");
+  const filterSections = [...document.querySelectorAll<HTMLElement>("[data-offer-filters]")];
   const offerButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-offer]")];
   const selectOffer = (key: string) => {
     offerFilter = key;
@@ -520,12 +550,7 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
       btn.classList.toggle("selected", active);
       btn.setAttribute("aria-pressed", String(active));
     }
-    // Socials have no dance style, so that filter would only empty the map.
-    if (danceSection) danceSection.hidden = key === "socials";
-    if (key === "socials") {
-      danceFilters.clear();
-      syncDanceButtons();
-    }
+    for (const section of filterSections) section.hidden = section.dataset.offerFilters !== key;
     updateFilterBadges();
     renderMarkers();
   };
@@ -534,38 +559,26 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
     button.addEventListener("click", () => selectOffer(button.dataset.offer ?? "socials"));
   }
 
-  const danceAllBtn = document.querySelector<HTMLButtonElement>("[data-dance-all]");
-  const danceButtons = [
-    ...document.querySelectorAll<HTMLButtonElement>(".filter-tag[data-filter]"),
-  ];
+  for (const section of filterSections) {
+    const selected = filtersByOffer[section.dataset.offerFilters ?? ""];
+    const buttons = [...section.querySelectorAll<HTMLButtonElement>("button")];
 
-  const syncDanceButtons = () => {
-    const isAll = danceFilters.size === 0;
-    danceAllBtn?.classList.toggle("selected", isAll);
-    danceAllBtn?.setAttribute("aria-pressed", String(isAll));
-    for (const button of danceButtons) {
-      const selected = danceFilters.has(button.dataset.filter ?? "");
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        const key = button.dataset.filter;
+        if (!key) selected.clear();
+        else if (!selected.delete(key)) selected.add(key);
+
+        for (const other of buttons) {
+          const otherKey = other.dataset.filter;
+          const active = otherKey ? selected.has(otherKey) : selected.size === 0;
+          other.classList.toggle("selected", active);
+          other.setAttribute("aria-pressed", String(active));
+        }
+        updateFilterBadges();
+        renderMarkers();
+      });
     }
-  };
-
-  danceAllBtn?.addEventListener("click", () => {
-    danceFilters.clear();
-    syncDanceButtons();
-    updateFilterBadges();
-    renderMarkers();
-  });
-
-  for (const button of danceButtons) {
-    button.addEventListener("click", () => {
-      const key = button.dataset.filter ?? "";
-      if (danceFilters.has(key)) danceFilters.delete(key);
-      else danceFilters.add(key);
-      syncDanceButtons();
-      updateFilterBadges();
-      renderMarkers();
-    });
   }
 
   const dayButtons = [...document.querySelectorAll<HTMLButtonElement>(".filter-btn[data-day]")];
@@ -743,6 +756,15 @@ const dayButtons: { key: Weekday; de: string; en: string }[] = [
   .map-pill {
     background-color: var(--text-main);
     color: var(--accent-contrast);
+  }
+
+  .map-pill.filter-tag {
+    gap: 0.3125rem;
+  }
+
+  .map-pill :global(svg) {
+    width: 1.125rem;
+    height: 1.125rem;
   }
 
   .map-pill.selected,

@@ -30,27 +30,38 @@ test('day filter hides markers without events that day', async ({ page }) => {
   expect(await page.locator('.sih-map-marker').count()).toBe(all);
 });
 
-test('exactly one offer is selected; dance styles only apply to events and schools', async ({ page }) => {
+test('exactly one offer is selected and brings its own filters', async ({ page }) => {
   const selected = () =>
     page
       .locator('[data-offer][aria-pressed="true"]')
       .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.offer));
-  const dances = page.locator('[data-dance-section]');
+  const visibleKeys = () =>
+    page
+      .locator('[data-filter]:visible')
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.filter!));
+  const count = page.locator('[data-map-filter-count-desktop]');
 
   await page.goto('/de/map');
   await expect(page.locator('[data-offer]')).toHaveCount(3);
   expect(await selected()).toEqual(['socials']);
-  await expect(dances).toBeHidden();
-  await expect(page.locator('[data-map-filter-count-desktop]')).toBeHidden();
+  expect(await visibleKeys()).toEqual(['tempo:slow', 'tempo:fast', 'live']);
+  await page.click('[data-filter="live"]');
+  await expect(count).toHaveText('1');
 
   await page.click('[data-offer="events"]');
   expect(await selected()).toEqual(['events']);
-  await expect(dances).toBeVisible();
-  await page.click('[data-offer="events"]');
-  expect(await selected()).toEqual(['events']);
+  expect((await visibleKeys())[0]).toBe('festival');
+  await expect(count).toHaveText('');
+
+  // Every offer keeps its selection; "Alle" clears it.
+  await page.click('[data-offer="socials"]');
+  await expect(page.locator('[data-filter="live"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-filter-all]:visible').click();
+  await expect(count).toHaveText('');
 
   await page.goto('/de/map?angebot=tanzschulen');
   expect(await selected()).toEqual(['tanzschulen']);
+  expect((await visibleKeys())[0]).toBe('beginner');
 });
 
 test('mobile drawer toggles', async ({ page }) => {

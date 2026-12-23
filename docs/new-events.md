@@ -212,6 +212,8 @@ Each metadata field belongs to one event type. The CMS empties the others on sav
 them as `null` / `false` / `[]`. Homepage filters follow the active tab (`src/lib/filters.ts`):
 socials by slow/fast music (not `mid`, the default) and live music, events by festival and dance style, classes by beginner and
 dance style. Options of one group widen the result, different groups narrow it.
+The map offers the same filters for its selected offer; with filters active it only shows schools
+that have a matching class.
 
 `organizers[].website` is the first entry of the organization's `links` (http/https only, else
 `null`); classes show it in the list and in the calendar dialog.
